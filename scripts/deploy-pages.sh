@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Publishes the pilot-region tile folder (out/tiles/) to Cloudflare Pages — ADR-0005 — and, when
-# built, the route catalogue (out/routes/: tiles + index.json, ADR-0015).
+# built, the route catalogue (out/routes/: tiles + index.json, ADR-0015), the catalogue files for the
+# backend (out/catalogue/) and the terrain tiles for the hillshade (out/terrain/).
 #
 # Usage:  scripts/deploy-pages.sh
 # Needs:  - out/tiles/ from:  scripts/build-pilot.sh files
@@ -39,6 +40,12 @@ if [[ -d out/catalogue ]]; then
   cp -R out/catalogue out/site/catalogue
   echo "    catalogue: $(ls out/catalogue | tr '\n' ' ')"
 fi
+if [[ -d out/terrain ]]; then
+  cp -R out/terrain out/site/terrain
+  echo "    terrain: $(find out/site/terrain -name '*.png' | wc -l | tr -d ' ') tiles"
+else
+  echo "    terrain: not built (scripts/build-terrain.sh), not published"
+fi
 
 # Cloudflare Pages limits (ADR-0005): 20,000 files and 25 MB per file per deployment
 count=$(find out/site -type f | wc -l | tr -d ' ')
@@ -57,6 +64,9 @@ echo "Metadata: https://${PROJECT}.pages.dev/tiles/metadata.json"
 if [[ -d out/site/routes ]]; then
   echo "Routes:   https://${PROJECT}.pages.dev/routes/{z}/{x}/{y}.pbf   (layer \"routes\")"
   echo "Index:    https://${PROJECT}.pages.dev/routes/index.json"
+fi
+if [[ -d out/site/terrain ]]; then
+  echo "Terrain:  https://${PROJECT}.pages.dev/terrain/{z}/{x}/{y}.png   (Terrain-RGB, 512 px, z5–12)"
 fi
 if [[ -d out/site/catalogue ]]; then
   echo "Catalogue: https://${PROJECT}.pages.dev/catalogue/version.json (+ routes/places .geojson.gz)"

@@ -151,6 +151,31 @@ Rifugio Enrico Rossi, Rifugio Cesare Battisti, Foce di Mosceta, Passo del Vestit
 The backend's places-svc checks `version.json` and loads a new build when it appears, verifying each file's
 SHA-256. Both files are ODbL: anyone may reuse them with "© OpenStreetMap contributors".
 
+## Terrain tiles for the hillshade
+
+`scripts/build-terrain.sh` turns the TINITALY elevation (10 m, CC BY 4.0) into **Terrain-RGB** tiles,
+published at `https://aret-tiles.pages.dev/terrain/{z}/{x}/{y}.png`. MapLibre (web and iOS) draws the
+**hillshade** from them on the device, so mountains and valleys stand out, and can raise the map in
+**3D** from the same tiles later.
+
+| | |
+|---|---|
+| Format | PNG, 512 × 512 px, `height = -10000 + (R·65536 + G·256 + B) · 0.1` m (MapLibre `"encoding": "mapbox"`) |
+| Zoom | 5–12: at z12 a pixel is ~14 m (TINITALY's cells are 10 m); MapLibre enlarges z12 for closer views |
+| How | z12 sampled from the model (bilinear); each lower zoom averages the four tiles below it. Sea and areas without data: 0 m |
+| Pilot region | 626 tiles, 107 MB, ~2 min ([`terrain.rs`](tools/route-catalogue/src/terrain.rs)) |
+| Check | 150 places: tile height vs TINITALY median 0.5 m, max 4 m |
+
+MapLibre source:
+
+```json
+"terrain": { "type": "raster-dem", "tiles": ["https://aret-tiles.pages.dev/terrain/{z}/{x}/{y}.png"],
+             "tileSize": 512, "encoding": "mapbox", "minzoom": 5, "maxzoom": 12 }
+```
+
+with a layer `{ "type": "hillshade", "source": "terrain" }` under roads and labels. Credit: "Relief
+TINITALY/INGV (CC BY 4.0)". The weekly build rebuilds them with the rest.
+
 ## Trail gaps: marked trails the catalogue can't see
 
 The catalogue (and the backend's tours) only knows trails that are in a hiking **route relation**

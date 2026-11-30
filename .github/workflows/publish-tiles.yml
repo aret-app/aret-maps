@@ -206,6 +206,9 @@ jobs:
       - name: Pre-built routes
         run: scripts/build-routes.sh
 
+      - name: Terrain tiles for the hillshade
+        run: scripts/build-terrain.sh
+
       - name: Sanity check against what is published
         run: |
           built=$(jq '.routes | length' out/routes/index.json)
@@ -230,7 +233,7 @@ jobs:
         run: |
           if [[ -f out/routes/report.md ]]; then
             {
-              echo "**Basemap:** $(find out/tiles -name '*.pbf' 2>/dev/null | wc -l | tr -d ' ') tiles"
+              echo "**Basemap:** $(find out/tiles -name '*.pbf' 2>/dev/null | wc -l | tr -d ' ') tiles · **terrain:** $(find out/terrain -name '*.png' 2>/dev/null | wc -l | tr -d ' ') tiles"
               echo
               cat out/routes/report.md
             } >> "$GITHUB_STEP_SUMMARY"
