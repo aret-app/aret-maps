@@ -63,13 +63,13 @@ under CC-BY, and maps made with them **must display a visible credit**:
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL).
 Code in this repository is BSD-3-Clause.
 
-### Last build (2026-11-15)
+### Last local build (2026-11-30)
 | | |
 |---|---|
-| Area | `9.29,43.79,11.38,44.80`, zoom 0–14 |
-| `out/pilot.pmtiles` | 127 MB |
-| `out/tiles/` | 8,430 tiles, 195 MB (z14: 6,240 · z13: 1,584 · z12: 425 · z11: 117 · z0–z10: 64) |
-| Cloudflare Pages limits | ✓ under 20,000 files and 25 MB per file |
+| Area | `9.29,43.38,11.38,44.45`, zoom 0–14: Apuane, the Apennine ridge up to 44.45° N and, since 2026-11-30, the Livorno hills (`config/pilot-region.env`) |
+| `out/tiles/` | 8,935 tiles, 174 MB (z14: 6,624 · z13: 1,680 · z12: 450 · z11: 117 · z0–z10: 64) |
+| Route catalogue | 3,227 routes, 5,088 route tiles; 101 routes in the Livorno hills (e.g. CAI 100 Traversata dei Monti Livornesi) |
+| Cloudflare Pages limits | ✓ ~14,000 of 20,000 files, every file under 25 MB |
 
 ## Pre-built routes
 
@@ -150,6 +150,31 @@ Rifugio Enrico Rossi, Rifugio Cesare Battisti, Foce di Mosceta, Passo del Vestit
 
 The backend's places-svc checks `version.json` and loads a new build when it appears, verifying each file's
 SHA-256. Both files are ODbL: anyone may reuse them with "© OpenStreetMap contributors".
+
+## Terrain tiles for the hillshade
+
+`scripts/build-terrain.sh` turns the TINITALY elevation (10 m, CC BY 4.0) into **Terrain-RGB** tiles,
+published at `https://aret-tiles.pages.dev/terrain/{z}/{x}/{y}.png`. MapLibre (web and iOS) draws the
+**hillshade** from them on the device, so mountains and valleys stand out, and can raise the map in
+**3D** from the same tiles later.
+
+| | |
+|---|---|
+| Format | PNG, 512 × 512 px, `height = -10000 + (R·65536 + G·256 + B) · 0.1` m (MapLibre `"encoding": "mapbox"`) |
+| Zoom | 5–12: at z12 a pixel is ~14 m (TINITALY's cells are 10 m); MapLibre enlarges z12 for closer views |
+| How | z12 sampled from the model (bilinear); each lower zoom averages the four tiles below it. Sea and areas without data: 0 m |
+| Pilot region | 626 tiles, 107 MB, ~2 min ([`terrain.rs`](tools/route-catalogue/src/terrain.rs)) |
+| Check | 150 places: tile height vs TINITALY median 0.5 m, max 4 m |
+
+MapLibre source:
+
+```json
+"terrain": { "type": "raster-dem", "tiles": ["https://aret-tiles.pages.dev/terrain/{z}/{x}/{y}.png"],
+             "tileSize": 512, "encoding": "mapbox", "minzoom": 5, "maxzoom": 12 }
+```
+
+with a layer `{ "type": "hillshade", "source": "terrain" }` under roads and labels. Credit: "Relief
+TINITALY/INGV (CC BY 4.0)". The weekly build rebuilds them with the rest.
 
 ## Trail gaps: marked trails the catalogue can't see
 

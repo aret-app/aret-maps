@@ -43,3 +43,10 @@
 
 /catalogue/version.json
   Content-Type: application/json
+
+# Terrain tiles for the hillshade: /terrain/{z}/{x}/{y}.png, Terrain-RGB from TINITALY (CC BY 4.0).
+# The elevation model rarely changes: a week in the cache.
+/terrain/:z/:x/:y
+  Content-Type: image/png
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=604800
