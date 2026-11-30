@@ -63,13 +63,13 @@ under CC-BY, and maps made with them **must display a visible credit**:
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL).
 Code in this repository is BSD-3-Clause.
 
-### Last build (2026-11-15)
+### Last local build (2026-11-30)
 | | |
 |---|---|
-| Area | `9.29,43.79,11.38,44.80`, zoom 0–14 |
-| `out/pilot.pmtiles` | 127 MB |
-| `out/tiles/` | 8,430 tiles, 195 MB (z14: 6,240 · z13: 1,584 · z12: 425 · z11: 117 · z0–z10: 64) |
-| Cloudflare Pages limits | ✓ under 20,000 files and 25 MB per file |
+| Area | `9.29,43.38,11.38,44.45`, zoom 0–14: Apuane, the Apennine ridge up to 44.45° N and, since 2026-11-30, the Livorno hills (`config/pilot-region.env`) |
+| `out/tiles/` | 8,935 tiles, 174 MB (z14: 6,624 · z13: 1,680 · z12: 450 · z11: 117 · z0–z10: 64) |
+| Route catalogue | 3,227 routes, 5,088 route tiles; 101 routes in the Livorno hills (e.g. CAI 100 Traversata dei Monti Livornesi) |
+| Cloudflare Pages limits | ✓ ~14,000 of 20,000 files, every file under 25 MB |
 
 ## Pre-built routes
 

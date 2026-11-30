@@ -43,7 +43,7 @@ fn main() -> ExitCode {
                  route-catalogue trail-gaps <input.osm.pbf> <west,south,east,north> <output-dir>";
     let parse_area = |text: &str| {
         BoundingBox::parse(text)
-            .ok_or("bounding box must be west,south,east,north, e.g. 9.29,43.79,11.38,44.80")
+            .ok_or("bounding box must be west,south,east,north, e.g. 9.29,43.38,11.38,44.45")
     };
     let result = match args.as_slice() {
         [command, bbox] if command == "dem-tiles" => parse_area(bbox)

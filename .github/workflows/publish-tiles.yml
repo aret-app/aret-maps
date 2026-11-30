@@ -211,6 +211,14 @@ jobs:
           built=$(jq '.routes | length' out/routes/index.json)
           published=$(curl -fsS https://aret-tiles.pages.dev/routes/index.json | jq '.routes | length' || echo 0)
           echo "routes: built ${built}, published ${published}"
+          # Comparing only makes sense for the same area: after a change of config/pilot-region.env
+          # the route count changes on purpose
+          built_area=$(jq -c '.area' out/routes/meta.json)
+          published_area=$(curl -fsS https://aret-tiles.pages.dev/catalogue/version.json | jq -c '.area' || echo null)
+          if [[ "$published_area" != "null" && "$built_area" != "$published_area" ]]; then
+            echo "::notice::Area changed (${published_area} → ${built_area}): route count not compared"
+            exit 0
+          fi
           # A broken download or a bad OSM edit shouldn't wipe the catalogue: refuse to drop >10%
           if (( published > 0 && built * 10 < published * 9 )); then
             echo "::error::Only ${built} routes built, ${published} published: more than 10% fewer, not publishing"
