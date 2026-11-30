@@ -176,6 +176,14 @@ MapLibre source:
 with a layer `{ "type": "hillshade", "source": "terrain" }` under roads and labels. Credit: "Relief
 TINITALY/INGV (CC BY 4.0)". The weekly build rebuilds them with the rest.
 
+## Routing extract (plan your own route)
+
+`scripts/build-routing.sh` cuts the Italy extract to the pilot region with every path, track and road
+(`osmium extract --strategy complete_ways`, ~25 s, 144 MB): `out/routing/pilot.osm.pbf`. The backend's
+Valhalla service (aret-backend `compose.yaml`, profile `routing`, ADR-0006) builds its routing graph from it
+on first start (~2 min for the pilot region). Needs `osmium-tool` (`brew install osmium-tool`); without it the
+script uses Debian's package in Docker, which needs ~2 GB free in the Docker VM.
+
 ## Trail gaps: marked trails the catalogue can't see
 
 The catalogue (and the backend's tours) only knows trails that are in a hiking **route relation**
