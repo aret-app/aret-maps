@@ -119,10 +119,11 @@ search for by name (ADR-0017), from the same OpenStreetMap read, so it costs abo
 | `peak` | `natural=peak`, `natural=volcano` |
 | `pass` | `mountain_pass=yes`, `natural=saddle` |
 | `hut` | `tourism=alpine_hut` (staffed *rifugio*), `tourism=wilderness_hut` (*bivacco*), `amenity=shelter` (not bus stop or picnic shelters) |
-| `water` | `natural=spring`, `amenity=drinking_water` (`drinking_water=yes/no` kept: it matters) |
 | `trailhead` | `highway=trailhead`, and car parks within 300 m of a route end |
 | `settlement` | `place=city/town/village/hamlet` |
 
+- **No springs or drinking water** (since 2026-12-01): Aret can't vouch that a source exists, flows or is
+  safe to drink, so it doesn't point hikers to one.
 - **Huts and car parks drawn as areas** become a point at their centre.
 - **Each place** has `name`, `alt_name`, `ele` with `ele_source` (`osm` tag, else `dem` from TINITALY), and
   `osm_url`; huts also have `operator` and `capacity`.
@@ -133,8 +134,8 @@ search for by name (ADR-0017), from the same OpenStreetMap read, so it costs abo
 - **Not published:** the file (ODbL) is for the backend's place search (aret-app/aret-backend#24). At
   7.4 MB it would fit on Pages if needed.
 
-Pilot region (2026-11-27): 22,089 places, of which searchable by name are 3,009 peaks, 512 passes, 233 huts,
-725 water points, 339 trailheads and 7,708 settlements. Spot-checked: Pania della Croce, Monte Cimone,
+Pilot region (2026-12-01, box moved south to the Livorno hills, no water points): 13,791 places, of which
+searchable by name are 2,666 peaks, 445 passes, 212 huts, 357 trailheads and 5,868 settlements. Spot-checked: Pania della Croce, Monte Cimone,
 Rifugio Enrico Rossi, Rifugio Cesare Battisti, Foce di Mosceta, Passo del Vestito, Levigliani, 46 bivouacs.
 
 ## Catalogue for the backend (aret-backend#24)
