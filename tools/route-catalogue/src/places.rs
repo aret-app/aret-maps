@@ -1,8 +1,11 @@
-//! Places index from OpenStreetMap: peaks, passes, huts, water, trailheads and settlements
-//! (aret-maps#6, ADR-0017). What hikers search for by name, e.g. "Pania della Croce".
+//! Places index from OpenStreetMap: peaks, passes, huts, trailheads and settlements (aret-maps#6,
+//! ADR-0017). What hikers search for by name, e.g. "Pania della Croce".
 //!
-//! Names are never invented: a place without a `name` stays in the index (an unnamed spring is
-//! still useful on a map) but is marked `searchable: false`. Car parks are kept only near the end
+//! **No springs or drinking water:** Aret can't vouch that a source exists, flows or is safe to
+//! drink, so it doesn't point hikers to one.
+//!
+//! Names are never invented: a place without a `name` stays in the index (an unnamed hut is still
+//! useful on a map) but is marked `searchable: false`. Car parks are kept only near the end
 //! of a route, where they serve as trailheads.
 
 use std::collections::HashMap;
@@ -15,15 +18,7 @@ use crate::catalogue::{BoundingBox, Route};
 use crate::dem::Dem;
 
 /// OpenStreetMap tags kept for each place.
-pub const KEPT_TAGS: &[&str] = &[
-    "name",
-    "name:it",
-    "alt_name",
-    "ele",
-    "operator",
-    "capacity",
-    "drinking_water",
-];
+pub const KEPT_TAGS: &[&str] = &["name", "name:it", "alt_name", "ele", "operator", "capacity"];
 
 /// Car parks farther than this from every route end are not trailheads.
 const TRAILHEAD_PARKING_M: f64 = 300.0;
@@ -37,8 +32,6 @@ pub enum Kind {
     Pass,
     /// Staffed refuge, unstaffed bivouac or shelter.
     Hut,
-    /// Spring or drinking water.
-    Water,
     /// Trailhead, or a car park at the end of a route.
     Trailhead,
     /// Car park, before the trailhead filter.
@@ -54,7 +47,6 @@ impl Kind {
             Self::Peak => "peak",
             Self::Pass => "pass",
             Self::Hut => "hut",
-            Self::Water => "water",
             Self::Trailhead | Self::Parking => "trailhead",
             Self::Settlement => "settlement",
         }
@@ -91,11 +83,8 @@ pub fn classify(tags: &[(&str, &str)]) -> Option<(Kind, &'static str)> {
         }
         _ => {}
     }
-    match (tag("natural"), tag("amenity")) {
-        (Some("spring"), _) => return Some((Kind::Water, "spring")),
-        (_, Some("drinking_water")) => return Some((Kind::Water, "drinking_water")),
-        (_, Some("parking")) => return Some((Kind::Parking, "parking")),
-        _ => {}
+    if tag("amenity") == Some("parking") {
+        return Some((Kind::Parking, "parking"));
     }
     if tag("highway") == Some("trailhead") {
         return Some((Kind::Trailhead, "trailhead"));
@@ -179,7 +168,6 @@ impl Place {
                 "ele_source": ele_source,
                 "operator": self.tag("operator"),
                 "capacity": self.tag("capacity"),
-                "drinking_water": self.tag("drinking_water"),
             },
         })
     }
@@ -323,8 +311,10 @@ mod tests {
         );
         assert_eq!(
             classify(&[("natural", "spring")]),
-            Some((Kind::Water, "spring"))
+            None,
+            "no springs or drinking water"
         );
+        assert_eq!(classify(&[("amenity", "drinking_water")]), None);
         assert_eq!(
             classify(&[("amenity", "parking")]),
             Some((Kind::Parking, "parking"))
@@ -377,8 +367,8 @@ mod tests {
 
     #[test]
     fn nameless_places_are_kept_but_not_searchable() {
-        let spring = place(Kind::Water, (10.3, 44.0), None);
-        let feature = spring.feature(None);
+        let hut = place(Kind::Hut, (10.3, 44.0), None);
+        let feature = hut.feature(None);
         assert_eq!(feature["properties"]["searchable"], false);
         assert_eq!(feature["properties"]["name"], Value::Null);
         let peak = Place {
