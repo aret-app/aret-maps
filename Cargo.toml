@@ -31,5 +31,11 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 
+# Local builds and tests: keep only line tables, so backtraces still show file and line but
+# `target/` stays a fraction of the size. Debugger variable inspection needs full info:
+# `CARGO_PROFILE_DEV_DEBUG=true cargo build`.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 codegen-units = 16
