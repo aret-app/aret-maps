@@ -43,9 +43,13 @@ for tile in $tiles; do
       echo "    $tile: $(du -h "$OUT/$tile.tif" | cut -f1)"
       ;;
     404)
-      # Squares with no land have no tile
       rm -f "$zip"
-      echo "    $tile: not published (sea), skipped"
+      if [[ " $DEM_SEA_TILES " == *" $tile "* ]]; then
+        echo "    $tile: not published (sea), skipped"
+      else
+        echo "!!  $tile: not published, and not in DEM_SEA_TILES (config/pilot-region.env)" >&2
+        exit 1
+      fi
       ;;
     *)
       rm -f "$zip"

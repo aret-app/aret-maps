@@ -84,13 +84,28 @@ impl Route {
             self.elevation = None;
             return;
         };
-        if let ([line], [geometry]) = (lines.as_mut_slice(), self.lines.as_mut_slice())
+        if let [line] = lines.as_mut_slice()
             && line.start() > line.end()
         {
             *line = line.reversed();
-            geometry.reverse();
+            self.turn_around();
         }
         self.elevation = Some(lines);
+    }
+
+    /// Reverses a one-line route, swapping its `from` and `to` tags to match.
+    fn turn_around(&mut self) {
+        if let [geometry] = self.lines.as_mut_slice() {
+            geometry.reverse();
+        }
+        let tags = &mut self.relation.tags;
+        let (from, to) = (tags.remove("from"), tags.remove("to"));
+        if let Some(name) = to {
+            tags.insert("from".to_owned(), name);
+        }
+        if let Some(name) = from {
+            tags.insert("to".to_owned(), name);
+        }
     }
 
     /// Walking times up and back (DIN 33466), only for a complete route that is a single line:
@@ -261,7 +276,7 @@ impl Route {
 }
 
 /// ~10 cm precision: enough for a trail, and a much smaller file.
-fn round6(value: f64) -> f64 {
+pub(crate) fn round6(value: f64) -> f64 {
     (value * 1e6).round() / 1e6
 }
 
@@ -686,6 +701,17 @@ mod tests {
             "length {}",
             route.length_m
         );
+    }
+
+    #[test]
+    fn turning_around_swaps_from_and_to() {
+        let (ways, nodes) = sample();
+        let tags = [("from", "Rifugio"), ("to", "Paese")];
+        let mut route = build_route(&relation(&tags, &[1, 2]), &ways, &nodes, &AREA).expect("in");
+        route.turn_around();
+        assert_eq!(route.lines[0].first(), Some(&(10.3, 44.002)));
+        assert_eq!(route.tag("from"), Some("Paese"));
+        assert_eq!(route.tag("to"), Some("Rifugio"));
     }
 
     #[test]

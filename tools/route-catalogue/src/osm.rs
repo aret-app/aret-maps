@@ -219,7 +219,8 @@ fn place(
     })
 }
 
-fn concat<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
+/// Both vectors in one, in any order (appends the shorter to the longer).
+pub(crate) fn concat<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
     if a.len() < b.len() {
         std::mem::swap(&mut a, &mut b);
     }
