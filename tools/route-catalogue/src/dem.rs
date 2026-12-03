@@ -72,14 +72,11 @@ impl Dem {
             .iter()
             .map(|path| Tile::open(path))
             .collect::<Result<Vec<Tile>, DemError>>()?;
-        let projection = |definition: &str| {
-            Proj::from_proj_string(definition)
-                .map_err(|error| DemError(format!("projection {definition}: {error:?}")))
-        };
+        let (geographic, utm) = projections()?;
         Ok(Self {
             tiles,
-            geographic: projection("+proj=longlat +datum=WGS84 +no_defs")?,
-            utm: projection("+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs")?,
+            geographic,
+            utm,
         })
     }
 
@@ -104,15 +101,22 @@ impl Dem {
     }
 }
 
-/// Names of the TINITALY 1.1 tiles covering `area`, e.g. `w49060_s10`: zone 32 ("w"), the 50 km
-/// square starting 4,900 km north and 600 km east. Some names may not exist (sea-only squares).
-pub fn tile_names(area: &crate::catalogue::BoundingBox) -> Result<Vec<String>, DemError> {
+/// WGS 84 longitude/latitude and UTM 32N, TINITALY's grid.
+fn projections() -> Result<(Proj, Proj), DemError> {
     let projection = |definition: &str| {
         Proj::from_proj_string(definition)
             .map_err(|error| DemError(format!("projection {definition}: {error:?}")))
     };
-    let geographic = projection("+proj=longlat +datum=WGS84 +no_defs")?;
-    let utm = projection("+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs")?;
+    Ok((
+        projection("+proj=longlat +datum=WGS84 +no_defs")?,
+        projection("+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs")?,
+    ))
+}
+
+/// Names of the TINITALY 1.1 tiles covering `area`, e.g. `w49060_s10`: zone 32 ("w"), the 50 km
+/// square starting 4,900 km north and 600 km east. Some names may not exist (sea-only squares).
+pub fn tile_names(area: &crate::catalogue::BoundingBox) -> Result<Vec<String>, DemError> {
+    let (geographic, utm) = projections()?;
     let mut names = std::collections::BTreeSet::new();
     // A grid of points every ~1 km over the area: a square of 50 km can't fall between them
     let steps = 200;

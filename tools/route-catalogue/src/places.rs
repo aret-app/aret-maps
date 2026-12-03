@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use geo::{Distance, Haversine, Point};
 use serde_json::{Value, json};
 
-use crate::catalogue::{BoundingBox, Route};
+use crate::catalogue::{BoundingBox, Route, round6};
 use crate::dem::Dem;
 
 /// OpenStreetMap tags kept for each place.
@@ -171,10 +171,6 @@ impl Place {
             },
         })
     }
-}
-
-fn round6(value: f64) -> f64 {
-    (value * 1e6).round() / 1e6
 }
 
 /// The places inside `area`, with car parks kept only within [`TRAILHEAD_PARKING_M`] of a route

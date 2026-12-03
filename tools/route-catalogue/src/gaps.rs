@@ -23,6 +23,7 @@ use osmpbf::{Element, ElementReader, RelMemberType};
 use serde_json::{Value, json};
 
 use crate::catalogue::BoundingBox;
+use crate::osm::concat;
 
 /// Paths and tracks a hiking trail can follow.
 const TRAIL_HIGHWAYS: &[&str] = &["path", "footway", "bridleway", "steps", "track"];
@@ -506,14 +507,6 @@ fn to_geojson(trails: &[MissingTrail]) -> Value {
         "license": "ODbL-1.0",
         "features": features,
     })
-}
-
-fn concat<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
-    if a.len() < b.len() {
-        std::mem::swap(&mut a, &mut b);
-    }
-    a.append(&mut b);
-    a
 }
 
 #[cfg(test)]
