@@ -1,5 +1,5 @@
 # Monthly build of all of Italy: the basemap (one PMTiles file) and Valhalla's routing graph, published
-# as a GitHub Release (`italy-YYYY-MM-DD`) that the servers download (ADR-0019; config/italy.env).
+# as a GitHub Release (`italy-YYYY-MM-DD-HHMM`) that the servers download (ADR-0019; config/italy.env).
 # Neither needs elevation data; the route catalogue and the relief come later.
 #
 #   schedule      the 1st of every month, 04:00 UTC: fresh extract → build → publish
@@ -140,7 +140,8 @@ jobs:
         run: |
           source config/italy.env
           mkdir -p release
-          for file in out/italy.pmtiles out/routing/valhalla_tiles.tar; do
+          # admins.sqlite: without it next to the graph, the servers' Valhalla image starts a rebuild
+          for file in out/italy.pmtiles out/routing/valhalla_tiles.tar out/routing/admins.sqlite; do
             name=$(basename "$file")
             if (( $(stat -c %s "$file") > 2000000000 )); then
               split -b "$PART_SIZE" -d -a 2 "$file" "release/${name}.part-"
@@ -159,7 +160,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="italy-$(date -u +%Y-%m-%d)"
-          gh release create "$tag" release/* --title "All of Italy, $(date -u +%Y-%m-%d)" \
+          # With the time, so a second build on the same day gets its own release
+          tag="italy-$(date -u +%Y-%m-%d-%H%M)"
+          gh release create "$tag" release/* --title "All of Italy, $(date -u '+%Y-%m-%d %H:%M') UTC" \
             --notes "Basemap (PMTiles) and Valhalla routing graph for all of Italy, from OpenStreetMap (ODbL). Join parts with \`cat name.part-* > name\`, then check with \`sha256sum -c SHA256SUMS\`."
           echo "**Published:** $tag" >> "$GITHUB_STEP_SUMMARY"

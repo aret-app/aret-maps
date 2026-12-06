@@ -221,11 +221,12 @@ to OSM. Tours can also lose a stretch where a relation has a gap: see the incomp
 
 [`.github/workflows/build-italy.yml`](.github/workflows/build-italy.yml) builds **all of Italy** on the 1st of
 every month ([`config/italy.env`](config/italy.env), box 6.6–18.6 E, 35.4–47.1 N) and publishes a GitHub Release
-`italy-YYYY-MM-DD` that the servers download (ADR-0019; nothing is built on a server):
+`italy-YYYY-MM-DD-HHMM` that the servers download (ADR-0019; nothing is built on a server):
 
 - **Basemap:** `italy.pmtiles`, one PMTiles file (Planetiler, the pilot's profile, up to z14).
 - **Routing graph:** `valhalla_tiles.tar`, built with the Valhalla image the servers run (the same version,
-  or they may refuse it), without elevation data, as on the servers.
+  or they may refuse it), without elevation data, as on the servers, and the `admins.sqlite` it was built
+  with: without it next to the graph, the servers' Valhalla image starts building a new one.
 - Files over GitHub's 2 GiB limit come in parts (`name.part-00`, `-01`…): join them with
   `cat name.part-* > name`, then check with `sha256sum -c SHA256SUMS`.
 - One runner does both, so the extract is downloaded once. The run summary gives each build's size, time and
