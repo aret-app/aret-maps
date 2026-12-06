@@ -217,6 +217,23 @@ marked trails are short local paths (Marmitte dei Giganti 3 km, Sentiero del Cat
 to OSM. Tours can also lose a stretch where a relation has a gap: see the incomplete routes in
 `out/routes/report.md`.
 
+## All of Italy (GitHub Actions, monthly)
+
+[`.github/workflows/build-italy.yml`](.github/workflows/build-italy.yml) builds **all of Italy** on the 1st of
+every month ([`config/italy.env`](config/italy.env), box 6.6–18.6 E, 35.4–47.1 N) and publishes a GitHub Release
+`italy-YYYY-MM-DD` that the servers download (ADR-0019; nothing is built on a server):
+
+- **Basemap:** `italy.pmtiles`, one PMTiles file (Planetiler, the pilot's profile, up to z14).
+- **Routing graph:** `valhalla_tiles.tar`, built with the Valhalla image the servers run (the same version,
+  or they may refuse it), without elevation data, as on the servers.
+- Files over GitHub's 2 GiB limit come in parts (`name.part-00`, `-01`…): join them with
+  `cat name.part-* > name`, then check with `sha256sum -c SHA256SUMS`.
+- One runner does both, so the extract is downloaded once. The run summary gives each build's size, time and
+  peak memory.
+- **Manual run:** Actions → *Build Italy* → *Run workflow* (untick **publish** for a dry run). Pull requests
+  touching it get a dry run on the weekly build's cached extract.
+- Not yet for all of Italy: the route catalogue and the relief, which need the elevation model.
+
 ## Weekly rebuild (GitHub Actions)
 
 [`.github/workflows/publish-tiles.yml`](.github/workflows/publish-tiles.yml) rebuilds and republishes the
@@ -224,7 +241,8 @@ pilot region **every Monday at 03:00 UTC** from a fresh OpenStreetMap extract (A
 OpenStreetMap reach Aret within a week. It runs the same three scripts as above, with pinned Planetiler,
 tippecanoe and Rust.
 
-- **Downloads:** the Italy extract once a week from Geofabrik, with retries and an MD5 check. If
+- **Downloads** ([`scripts/fetch-sources.sh`](scripts/fetch-sources.sh), shared with the Italy build):
+  the Italy extract once a week from Geofabrik, with retries and an MD5 check. If
   Geofabrik stays unreachable (it has refused GitHub's runners for hours at a time), the same daily extract
   comes from OpenStreetMap France; the run summary says which. Every download sends a User-Agent naming
   this project. Sea polygons and Natural Earth are cached for a month.
