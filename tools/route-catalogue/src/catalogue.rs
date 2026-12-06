@@ -230,29 +230,6 @@ impl Route {
         )
     }
 
-    /// Bounding box of all lines: [west, south, east, north].
-    fn bbox(&self) -> Option<[f64; 4]> {
-        let mut points = self.lines.iter().flatten();
-        let &(lon, lat) = points.next()?;
-        let mut bbox = [lon, lat, lon, lat];
-        for &(lon, lat) in points {
-            bbox = [
-                bbox[0].min(lon),
-                bbox[1].min(lat),
-                bbox[2].max(lon),
-                bbox[3].max(lat),
-            ];
-        }
-        Some(bbox.map(round6))
-    }
-
-    /// The index entry: catalogue fields and bounding box, no geometry.
-    pub fn to_index_entry(&self) -> Value {
-        let mut entry = self.properties();
-        entry["bbox"] = json!(self.bbox());
-        entry
-    }
-
     /// The GeoJSON feature: a MultiLineString with the catalogue fields as properties.
     pub fn to_feature(&self) -> Value {
         let coordinates: Vec<Vec<[f64; 2]>> = self
@@ -352,18 +329,6 @@ fn elevation_source(routes: &[Route]) -> Option<&'static str> {
         .iter()
         .any(|route| route.elevation.is_some())
         .then_some(crate::dem::CITATION)
-}
-
-/// The index: every route's catalogue fields and bounding box, without geometry. Small enough to
-/// publish (the full GeoJSON is over Cloudflare Pages' 25 MB file limit); the map draws routes
-/// from the vector tiles.
-pub fn to_index(routes: &[Route]) -> Value {
-    json!({
-        "license": "ODbL-1.0",
-        "attribution": "© OpenStreetMap contributors",
-        "elevation_source": elevation_source(routes),
-        "routes": routes.iter().map(Route::to_index_entry).collect::<Vec<Value>>(),
-    })
 }
 
 /// How our elevation numbers compare with what mappers recorded in OpenStreetMap.
@@ -786,16 +751,5 @@ mod tests {
         assert_eq!(properties["complete"], true);
         assert_eq!(properties["from"], Value::Null);
         assert_eq!(properties["osmc_symbol"], "red:red:white_bar:1:black");
-    }
-
-    #[test]
-    fn index_entry_has_fields_and_bbox_but_no_geometry() {
-        let (ways, nodes) = sample();
-        let entry = build_route(&relation(&[("ref", "1")], &[1, 2]), &ways, &nodes, &AREA)
-            .expect("inside")
-            .to_index_entry();
-        assert_eq!(entry["ref"], "1");
-        assert_eq!(entry["bbox"], json!([10.3, 44.0, 10.3, 44.002]));
-        assert!(entry.get("geometry").is_none());
     }
 }

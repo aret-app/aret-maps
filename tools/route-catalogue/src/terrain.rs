@@ -3,8 +3,11 @@
 //! on the device, and can raise the map in 3D from the same tiles.
 //!
 //! ```text
-//! route-catalogue terrain-tiles <elevation-tiles-dir> <west,south,east,north> <output-dir>
+//! route-catalogue terrain-tiles <elevation-tiles-dir> <west,south,east,north> <output.pmtiles>
 //! ```
+//!
+//! One PMTiles file, which aret-backend's places-svc serves to the map and reads for the elevation
+//! of planned routes.
 //!
 //! Tiles are 512 × 512 pixels, zoom 5–12: at zoom 12 one pixel is ~14 m, about TINITALY's 10 m
 //! cells, and MapLibre enlarges zoom 12 for closer views. Zoom 12 is sampled from the model
@@ -17,6 +20,9 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
+use std::sync::Mutex;
+
+use pmtiles::{PmTilesStreamWriter, PmTilesWriter, TileCoord, TileType};
 
 use crate::catalogue::BoundingBox;
 use crate::dem::Dem;
@@ -35,9 +41,11 @@ const HALF: usize = TILE_SIZE / 2;
 type Grid = Vec<f32>;
 /// What a worker returns: each zoom-12 tile's half-size grid, by (x, y).
 type Halves = Result<Vec<((u32, u32), Grid)>, String>;
+/// The output file, shared by the workers.
+type Output = Mutex<PmTilesStreamWriter<BufWriter<File>>>;
 
-/// Builds every tile of `area` from zoom [`MAX_ZOOM`] down to [`MIN_ZOOM`] into
-/// `output/{z}/{x}/{y}.png`. Returns the number of tiles written.
+/// Builds every tile of `area` from zoom [`MAX_ZOOM`] down to [`MIN_ZOOM`] into one PMTiles file at
+/// `output`. Returns the number of tiles written.
 pub fn build(
     dem: &Dem,
     area: &BoundingBox,
@@ -45,6 +53,14 @@ pub fn build(
 ) -> Result<usize, Box<dyn std::error::Error>> {
     let started = std::time::Instant::now();
     let mut written = 0;
+    let file: Output = Mutex::new(
+        PmTilesWriter::new(TileType::Png)
+            .min_zoom(MIN_ZOOM)
+            .max_zoom(MAX_ZOOM)
+            .bounds(area.west, area.south, area.east, area.north)
+            .create(BufWriter::new(File::create(output)?))?,
+    );
+    let output = &file;
 
     // Zoom 12 from the model, in parallel
     let tiles = tiles_covering(area, MAX_ZOOM);
@@ -59,7 +75,7 @@ pub fn build(
                     part.iter()
                         .map(|&(x, y)| {
                             let grid = sample(dem, MAX_ZOOM, x, y);
-                            write_png(output, MAX_ZOOM, x, y, &grid).map_err(|e| e.to_string())?;
+                            add_png(output, MAX_ZOOM, x, y, &grid).map_err(|e| e.to_string())?;
                             Ok(((x, y), halve(&grid)))
                         })
                         .collect::<Result<Vec<_>, String>>()
@@ -101,7 +117,7 @@ pub fn build(
             }
         }
         for (&(x, y), grid) in &parents {
-            write_png(output, zoom, x, y, grid)?;
+            add_png(output, zoom, x, y, grid)?;
         }
         written += parents.len();
         eprintln!("  zoom {zoom}: {} tiles", parents.len());
@@ -110,6 +126,9 @@ pub fn build(
             .map(|(key, grid)| (key, halve(&grid)))
             .collect();
     }
+    file.into_inner()
+        .map_err(|_| "a worker panicked while writing")?
+        .finalize()?;
     Ok(written)
 }
 
@@ -177,17 +196,15 @@ fn decode([r, g, b]: [u8; 3]) -> f64 {
     -10_000.0 + f64::from(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)) * 0.1
 }
 
-fn write_png(
-    output: &Path,
+fn add_png(
+    output: &Output,
     zoom: u8,
     x: u32,
     y: u32,
     grid: &[f32],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let folder = output.join(zoom.to_string()).join(x.to_string());
-    std::fs::create_dir_all(&folder)?;
-    let file = BufWriter::new(File::create(folder.join(format!("{y}.png")))?);
-    let mut encoder = png::Encoder::new(file, TILE_SIZE as u32, TILE_SIZE as u32);
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, TILE_SIZE as u32, TILE_SIZE as u32);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::High);
@@ -195,6 +212,10 @@ fn write_png(
     let pixels: Vec<u8> = grid.iter().flat_map(|&height| encode(height)).collect();
     writer.write_image_data(&pixels)?;
     writer.finish()?;
+    output
+        .lock()
+        .map_err(|_| "a worker panicked while writing")?
+        .add_tile(TileCoord::new(zoom, x, y)?, &png)?;
     Ok(())
 }
 
