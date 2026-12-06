@@ -1,0 +1,165 @@
+# Monthly build of all of Italy: the basemap (one PMTiles file) and Valhalla's routing graph, published
+# as a GitHub Release (`italy-YYYY-MM-DD`) that the servers download (ADR-0019; config/italy.env).
+# Neither needs elevation data; the route catalogue and the relief come later.
+#
+#   schedule      the 1st of every month, 04:00 UTC: fresh extract → build → publish
+#   manual run    Actions → "Build Italy" → Run workflow ("publish" unticked = dry run)
+#   pull request  touching this file or config/italy.env → dry run, reusing the weekly build's cached
+#                 extract (nothing downloaded from Geofabrik), sizes and timings in the summary
+#
+# One job on one runner, so the extract is downloaded once for both builds.
+
+name: Build Italy
+
+on:
+  schedule:
+    - cron: "0 4 1 * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish as a GitHub Release (untick for a dry run)
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/build-italy.yml
+      - config/italy.env
+      - scripts/fetch-sources.sh
+
+permissions:
+  contents: write   # the release
+
+concurrency:
+  group: build-italy
+  cancel-in-progress: false
+
+env:
+  PLANETILER_VERSION: "0.10.2"
+  PLANETILER_SHA256: "f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d"
+  USER_AGENT: "aret-maps monthly Italy build (+https://github.com/aret-app/aret-maps)"
+  PUBLISH: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+
+jobs:
+  build:
+    name: build${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && ' and publish' || ' (dry run)' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space (preinstalled SDKs we don't use)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force >/dev/null
+          # GNU time measures Planetiler's peak memory
+          [[ -x /usr/bin/time ]] || { sudo apt-get update -q && sudo apt-get install -y -q time; }
+          df -h /
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Planetiler ${{ env.PLANETILER_VERSION }}
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL -o "$HOME/bin/planetiler.jar" \
+            "https://github.com/onthegomap/planetiler/releases/download/v${PLANETILER_VERSION}/planetiler.jar"
+          echo "${PLANETILER_SHA256}  $HOME/bin/planetiler.jar" | sha256sum --check
+
+      - name: Cache keys
+        id: keys
+        run: |
+          source config/pilot-region.env
+          { echo "month=$(date -u +%Y-%m)"; echo "area=${OSM_AREA}"; } >> "$GITHUB_OUTPUT"
+
+      - name: Cache sea polygons and Natural Earth
+        uses: actions/cache@v5
+        with:
+          path: |
+            data/sources/water-polygons-split-3857.zip
+            data/sources/natural_earth_vector.sqlite.zip
+            data/sources/lake_centerline.shp.zip
+          key: planetiler-sources-${{ steps.keys.outputs.month }}
+
+      # Dry runs reuse the extract of the latest weekly pilot build (publish-tiles.yml saves it)
+      - name: Reuse the latest weekly extract (dry runs only)
+        if: env.PUBLISH != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: data/sources/${{ steps.keys.outputs.area }}.osm.pbf
+          key: osm-${{ steps.keys.outputs.area }}-none
+          restore-keys: osm-${{ steps.keys.outputs.area }}-
+
+      - name: Download inputs (retries, checksum)
+        run: scripts/fetch-sources.sh ${{ env.PUBLISH != 'true' && '--reuse-extract' || '' }}
+
+      - name: Basemap (Planetiler → out/italy.pmtiles)
+        run: |
+          source config/pilot-region.env
+          source config/italy.env
+          mkdir -p out
+          start=$(date +%s)
+          /usr/bin/time -v java -Xmx10g -jar "$HOME/bin/planetiler.jar" \
+            --area="$OSM_AREA" --bounds="$BBOX" --maxzoom="$MAXZOOM" \
+            --output=out/italy.pmtiles --force 2> >(tee planetiler-time.txt >&2)
+          seconds=$(( $(date +%s) - start ))
+          peak=$(grep "Maximum resident" planetiler-time.txt | awk '{printf "%.1f GB", $NF/1048576}')
+          echo "**Basemap:** $(du -h out/italy.pmtiles | cut -f1) in $((seconds / 60)) min, peak memory ${peak}" >> "$GITHUB_STEP_SUMMARY"
+          rm -rf data/tmp
+          df -h /
+
+      - name: Routing graph (Valhalla → out/routing/valhalla_tiles.tar)
+        run: |
+          source config/pilot-region.env
+          source config/italy.env
+          mkdir -p out/routing
+          ln -f "data/sources/${OSM_AREA}.osm.pbf" "out/routing/${OSM_AREA}.osm.pbf" \
+            || cp "data/sources/${OSM_AREA}.osm.pbf" out/routing/
+          start=$(date +%s)
+          # The servers' settings (aret-backend compose.yaml, `routing`), build only: no server
+          docker run --rm --name valhalla-build -v "$PWD/out/routing:/custom_files" \
+            -e serve_tiles=False -e build_elevation=False -e build_admins=True \
+            -e build_time_zones=False -e use_default_speeds_config=False -e server_threads=4 \
+            "$VALHALLA_IMAGE" build_tiles &
+          # Peak memory of the build container, sampled every 10 s
+          peak=0
+          while kill -0 $! 2>/dev/null; do
+            used=$(docker stats --no-stream --format '{{.MemUsage}}' valhalla-build 2>/dev/null | cut -d/ -f1 | numfmt --from=iec-i 2>/dev/null || echo 0)
+            (( used > peak )) && peak=$used
+            sleep 10
+          done
+          wait $!
+          seconds=$(( $(date +%s) - start ))
+          test -s out/routing/valhalla_tiles.tar
+          echo "**Routing graph:** $(du -h out/routing/valhalla_tiles.tar | cut -f1) in $((seconds / 60)) min, peak memory $(numfmt --to=iec-i "$peak")B" >> "$GITHUB_STEP_SUMMARY"
+          sudo rm -f "out/routing/${OSM_AREA}.osm.pbf"
+          df -h /
+
+      - name: Package (parts under 2 GiB, checksums)
+        run: |
+          source config/italy.env
+          mkdir -p release
+          for file in out/italy.pmtiles out/routing/valhalla_tiles.tar; do
+            name=$(basename "$file")
+            if (( $(stat -c %s "$file") > 2000000000 )); then
+              split -b "$PART_SIZE" -d -a 2 "$file" "release/${name}.part-"
+            else
+              cp "$file" "release/$name"
+            fi
+            # The whole file's checksum, to check after joining the parts
+            (cd "$(dirname "$file")" && sha256sum "$name") >> release/SHA256SUMS
+          done
+          (cd release && sha256sum *.part-* 2>/dev/null >> SHA256SUMS.parts || true)
+          ls -lh release
+          { echo; echo "| File | Size |"; echo "|---|---|"; for f in release/*; do echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"; done; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="italy-$(date -u +%Y-%m-%d)"
+          gh release create "$tag" release/* --title "All of Italy, $(date -u +%Y-%m-%d)" \
+            --notes "Basemap (PMTiles) and Valhalla routing graph for all of Italy, from OpenStreetMap (ODbL). Join parts with \`cat name.part-* > name\`, then check with \`sha256sum -c SHA256SUMS\`."
+          echo "**Published:** $tag" >> "$GITHUB_STEP_SUMMARY"
