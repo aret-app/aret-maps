@@ -29,13 +29,13 @@ on:
 permissions:
   contents: write   # the release
 
+# Publishing runs queue and are never cancelled halfway; pull requests get their own queue, so a
+# push to one never cancels a waiting scheduled publish (GitHub keeps one waiting run per queue)
 concurrency:
-  group: build-italy
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PLANETILER_VERSION: "0.10.2"
-  PLANETILER_SHA256: "f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d"
   USER_AGENT: "aret-maps monthly Italy build (+https://github.com/aret-app/aret-maps)"
   PUBLISH: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
 
@@ -46,6 +46,8 @@ jobs:
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # later steps get only the token they need
 
       - name: Free disk space (preinstalled SDKs we don't use)
         run: |
@@ -60,8 +62,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Planetiler ${{ env.PLANETILER_VERSION }}
+      - name: Install Planetiler (version in config/pilot-region.env)
         run: |
+          source config/pilot-region.env
           mkdir -p "$HOME/bin"
           curl -fsSL -o "$HOME/bin/planetiler.jar" \
             "https://github.com/onthegomap/planetiler/releases/download/v${PLANETILER_VERSION}/planetiler.jar"
@@ -118,21 +121,13 @@ jobs:
             || cp "data/sources/${OSM_AREA}.osm.pbf" out/routing/
           start=$(date +%s)
           # The servers' settings (aret-backend compose.yaml, `routing`), build only: no server
-          docker run --rm --name valhalla-build -v "$PWD/out/routing:/custom_files" \
+          docker run --rm -v "$PWD/out/routing:/custom_files" \
             -e serve_tiles=False -e build_elevation=False -e build_admins=True \
             -e build_time_zones=False -e use_default_speeds_config=False -e server_threads=4 \
-            "$VALHALLA_IMAGE" build_tiles &
-          # Peak memory of the build container, sampled every 10 s
-          peak=0
-          while kill -0 $! 2>/dev/null; do
-            used=$(docker stats --no-stream --format '{{.MemUsage}}' valhalla-build 2>/dev/null | cut -d/ -f1 | numfmt --from=iec-i 2>/dev/null || echo 0)
-            (( used > peak )) && peak=$used
-            sleep 10
-          done
-          wait $!
+            "$VALHALLA_IMAGE" build_tiles
           seconds=$(( $(date +%s) - start ))
           test -s out/routing/valhalla_tiles.tar
-          echo "**Routing graph:** $(du -h out/routing/valhalla_tiles.tar | cut -f1) in $((seconds / 60)) min, peak memory $(numfmt --to=iec-i "$peak")B" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Routing graph:** $(du -h out/routing/valhalla_tiles.tar | cut -f1) in $((seconds / 60)) min" >> "$GITHUB_STEP_SUMMARY"
           sudo rm -f "out/routing/${OSM_AREA}.osm.pbf"
           df -h /
 
@@ -151,7 +146,6 @@ jobs:
             # The whole file's checksum, to check after joining the parts
             (cd "$(dirname "$file")" && sha256sum "$name") >> release/SHA256SUMS
           done
-          (cd release && sha256sum *.part-* 2>/dev/null >> SHA256SUMS.parts || true)
           ls -lh release
           { echo; echo "| File | Size |"; echo "|---|---|"; for f in release/*; do echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"; done; } >> "$GITHUB_STEP_SUMMARY"
 

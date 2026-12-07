@@ -51,7 +51,7 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   echo "**OSM extract:** ${source_name}, $(du -h "$pbf" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-# Planetiler 0.10.2's other inputs, only when missing (the workflows cache them for a month)
+# Planetiler's other inputs, only when missing (the workflows cache them for a month)
 while read -r file url; do
   [[ -f "data/sources/$file" ]] || fetch "$url" "data/sources/$file"
 done <<'LIST'

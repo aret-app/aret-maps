@@ -31,14 +31,13 @@ on:
 permissions:
   contents: read
 
-# Never two builds at once; a running publish is never cancelled halfway
+# Publishing runs queue and are never cancelled halfway; pull requests get their own queue, so a
+# push to one never cancels a waiting scheduled publish (GitHub keeps one waiting run per queue)
 concurrency:
-  group: publish-tiles
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PLANETILER_VERSION: "0.10.2"
-  PLANETILER_SHA256: "f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d"
   TIPPECANOE_VERSION: "2.79.0"
   # Sent with every download, so the hosts can see who we are and how to reach the project
   USER_AGENT: "aret-maps weekly map build (+https://github.com/aret-app/aret-maps)"
@@ -50,6 +49,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # later steps get only the token they need
 
       - name: Free disk space (preinstalled SDKs we don't use)
         run: |
@@ -62,8 +63,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Planetiler ${{ env.PLANETILER_VERSION }}
+      - name: Install Planetiler (version in config/pilot-region.env)
         run: |
+          source config/pilot-region.env
           mkdir -p "$HOME/bin"
           curl -fsSL -o "$HOME/bin/planetiler.jar" \
             "https://github.com/onthegomap/planetiler/releases/download/v${PLANETILER_VERSION}/planetiler.jar"
@@ -139,6 +141,8 @@ jobs:
         with:
           path: data/dem/tinitaly
           key: tinitaly-1.1-${{ hashFiles('config/pilot-region.env') }}
+          # Any earlier set: fetch-dem.sh downloads only the tiles still missing
+          restore-keys: tinitaly-1.1-
 
       - name: Download missing elevation tiles
         run: scripts/fetch-dem.sh
