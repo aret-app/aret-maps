@@ -1,6 +1,7 @@
 # Monthly build of all of Italy: the basemap (one PMTiles file) and Valhalla's routing graph, published
 # as a GitHub Release (`italy-YYYY-MM-DD-HHMM`) that the servers download (ADR-0019; config/italy.env).
-# Neither needs elevation data; the route catalogue and the relief come later.
+# Neither needs elevation data; the route catalogue and the relief are the pilot region's
+# (publish-routes.yml).
 #
 #   schedule      the 1st of every month, 04:00 UTC: fresh extract → build → publish
 #   manual run    Actions → "Build Italy" → Run workflow ("publish" unticked = dry run)
@@ -62,9 +63,9 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Planetiler (version in config/pilot-region.env)
+      - name: Install Planetiler (version in config/italy.env)
         run: |
-          source config/pilot-region.env
+          source config/italy.env
           mkdir -p "$HOME/bin"
           curl -fsSL -o "$HOME/bin/planetiler.jar" \
             "https://github.com/onthegomap/planetiler/releases/download/v${PLANETILER_VERSION}/planetiler.jar"
@@ -85,7 +86,7 @@ jobs:
             data/sources/lake_centerline.shp.zip
           key: planetiler-sources-${{ steps.keys.outputs.month }}
 
-      # Dry runs reuse the extract of the latest weekly pilot build (publish-tiles.yml saves it)
+      # Dry runs reuse the extract of the latest weekly build (publish-routes.yml saves it)
       - name: Reuse the latest weekly extract (dry runs only)
         if: env.PUBLISH != 'true'
         uses: actions/cache/restore@v5
@@ -95,7 +96,7 @@ jobs:
           restore-keys: osm-${{ steps.keys.outputs.area }}-
 
       - name: Download inputs (retries, checksum)
-        run: scripts/fetch-sources.sh ${{ env.PUBLISH != 'true' && '--reuse-extract' || '' }}
+        run: scripts/fetch-sources.sh --basemap ${{ env.PUBLISH != 'true' && '--reuse-extract' || '' }}
 
       - name: Basemap (Planetiler → out/italy.pmtiles)
         run: |

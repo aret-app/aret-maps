@@ -4,13 +4,12 @@
 //! route-catalogue <input.osm.pbf> <west,south,east,north> <output-dir> [<elevation-tiles-dir>]
 //! route-catalogue dem-tiles <west,south,east,north>
 //! route-catalogue trail-gaps <input.osm.pbf> <west,south,east,north> <output-dir>
-//! route-catalogue terrain-tiles <elevation-tiles-dir> <west,south,east,north> <output-dir>
+//! route-catalogue terrain-tiles <elevation-tiles-dir> <west,south,east,north> <output.pmtiles>
 //! ```
 //!
 //! Reads every `type=route` + `route=hiking` relation, assembles its ways into lines without ever
 //! bridging a gap, keeps the routes touching the area, and writes:
 //! - `routes.geojson`: the catalogue (ODbL, "© OpenStreetMap contributors")
-//! - `index.json`: the same without geometry, plus each route's bounding box (published)
 //! - `report.md`: complete/incomplete counts and the incomplete CAI routes to fix in OSM
 //! - `../places/places.geojson`: peaks, passes, huts, water, trailheads, settlements (aret-maps#6)
 //!
@@ -19,7 +18,7 @@
 //! recorded in OSM. `dem-tiles` prints the TINITALY tiles an area needs, for `scripts/fetch-dem.sh`.
 //! `trail-gaps` measures the marked trails missing from the catalogue because OSM has no route
 //! relation for them ([`gaps`]). `terrain-tiles` writes the elevation as Terrain-RGB tiles for
-//! MapLibre's hillshade ([`terrain`]).
+//! MapLibre's hillshade, in one PMTiles file ([`terrain`]).
 //!
 //! Normally run by `scripts/build-routes.sh`.
 
@@ -44,7 +43,7 @@ fn main() -> ExitCode {
     let usage = "usage: route-catalogue <input.osm.pbf> <west,south,east,north> <output-dir> \
                  [<elevation-tiles-dir>]\n       route-catalogue dem-tiles <west,south,east,north>\n       \
                  route-catalogue trail-gaps <input.osm.pbf> <west,south,east,north> <output-dir>\n       \
-                 route-catalogue terrain-tiles <elevation-tiles-dir> <west,south,east,north> <output-dir>";
+                 route-catalogue terrain-tiles <elevation-tiles-dir> <west,south,east,north> <output.pmtiles>";
     let parse_area = |text: &str| {
         BoundingBox::parse(text)
             .ok_or("bounding box must be west,south,east,north, e.g. 9.29,43.38,11.38,44.45")
@@ -168,10 +167,6 @@ fn run(
         &geojson_path,
         serde_json::to_vec(&catalogue::to_geojson(&routes))?,
     )?;
-    std::fs::write(
-        output.join("index.json"),
-        serde_json::to_vec(&catalogue::to_index(&routes))?,
-    )?;
     // For the published catalogue's version.json (scripts/build-routes.sh)
     std::fs::write(
         output.join("meta.json"),
@@ -196,7 +191,7 @@ fn run(
         .join("\n");
     eprintln!("{summary}");
     eprintln!(
-        "wrote {} routes to {}, index.json and report.md; {} places to {} ({:.0} s)",
+        "wrote {} routes to {} and report.md; {} places to {} ({:.0} s)",
         routes.len(),
         geojson_path.display(),
         places.len(),

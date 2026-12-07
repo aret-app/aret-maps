@@ -6,7 +6,7 @@
 # Output: data/dem/tinitaly/<tile>.tif (git-ignored). Tiles already there are kept: TINITALY
 #         rarely changes, so this downloads each tile once.
 #
-# Credit required by the licence (also in the README and in routes.geojson / index.json):
+# Credit required by the licence (also in the README and in routes.geojson):
 #   Tarquini S. et al. (2023). TINITALY, a digital elevation model of Italy with a 10 meters cell
 #   size (Version 1.1). INGV. https://doi.org/10.13127/tinitaly/1.1
 

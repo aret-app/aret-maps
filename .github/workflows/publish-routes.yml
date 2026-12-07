@@ -1,0 +1,172 @@
+# Weekly build of the pilot region's route catalogue and terrain tiles (ADR-0015, ADR-0017), published
+# as a GitHub Release (`routes-YYYY-MM-DD-HHMM`) that the servers download (aret-infra
+# server/fetch-maps.sh). Runs the same scripts as a laptop: scripts/build-routes.sh, build-terrain.sh.
+#
+#   schedule      every Monday 03:00 UTC: fresh OpenStreetMap extract → build → publish
+#   manual run    Actions → "Publish routes" → Run workflow ("publish" unticked = dry run)
+#   pull request  touching the build scripts, the tool or this file → dry run (build + checks)
+
+name: Publish routes
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish as a GitHub Release (untick for a dry run)
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/publish-routes.yml
+      - scripts/**
+      - config/**
+      - tools/**
+
+permissions:
+  contents: write   # the release
+
+# Publishing runs queue and are never cancelled halfway; pull requests get their own queue, so a
+# push to one never cancels a waiting scheduled publish (GitHub keeps one waiting run per queue)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TIPPECANOE_VERSION: "2.79.0"
+  # Sent with every download, so the hosts can see who we are and how to reach the project
+  USER_AGENT: "aret-maps weekly routes build (+https://github.com/aret-app/aret-maps)"
+  PUBLISH: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    name: build${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && ' and publish' || ' (dry run)' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false   # later steps get only the token they need
+
+      # ---- tools, pinned
+      - name: Cache tippecanoe ${{ env.TIPPECANOE_VERSION }}
+        id: tippecanoe-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/tippecanoe
+          key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-ubuntu-24.04
+
+      - name: Build tippecanoe ${{ env.TIPPECANOE_VERSION }}
+        if: steps.tippecanoe-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y gcc g++ make libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch "${TIPPECANOE_VERSION}" https://github.com/felt/tippecanoe.git /tmp/tippecanoe-src
+          make -C /tmp/tippecanoe-src -j"$(nproc)" tippecanoe
+          mkdir -p ~/tippecanoe
+          cp /tmp/tippecanoe-src/tippecanoe ~/tippecanoe/
+
+      - name: Put tippecanoe on PATH
+        run: echo "$HOME/tippecanoe" >> "$GITHUB_PATH"
+
+      - name: Install pinned Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      # ---- inputs
+      - name: Cache keys
+        id: keys
+        run: |
+          source config/pilot-region.env
+          { echo "date=$(date -u +%Y-%m-%d)"; echo "area=${OSM_AREA}"; } >> "$GITHUB_OUTPUT"
+
+      # Dry runs only test the build, so they reuse the extract of the latest weekly build instead
+      # of downloading 2+ GB again. Scheduled and manual runs always download it fresh.
+      - name: Reuse the latest weekly extract (dry runs only)
+        if: env.PUBLISH != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: data/sources/${{ steps.keys.outputs.area }}.osm.pbf
+          key: osm-${{ steps.keys.outputs.area }}-${{ steps.keys.outputs.date }}
+          restore-keys: osm-${{ steps.keys.outputs.area }}-
+
+      - name: Download the extract (retries, checksum)
+        run: scripts/fetch-sources.sh ${{ env.PUBLISH != 'true' && '--reuse-extract' || '' }}
+
+      # Elevation model (TINITALY 1.1, INGV, CC BY 4.0; aret-maps#5): ~1.3 GB, rarely changes, so
+      # cached and downloaded only where tiles are missing
+      - name: Cache elevation tiles
+        uses: actions/cache@v5
+        with:
+          path: data/dem/tinitaly
+          key: tinitaly-1.1-${{ hashFiles('config/pilot-region.env') }}
+          restore-keys: tinitaly-1.1-
+
+      - name: Download missing elevation tiles
+        run: scripts/fetch-dem.sh
+
+      - name: Keep this extract for dry runs
+        if: env.PUBLISH == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: data/sources/${{ steps.keys.outputs.area }}.osm.pbf
+          key: osm-${{ steps.keys.outputs.area }}-${{ steps.keys.outputs.date }}
+
+      # ---- build
+      - name: Route catalogue and route tiles
+        run: scripts/build-routes.sh
+
+      - name: Terrain tiles
+        run: scripts/build-terrain.sh
+
+      - name: Sanity check against the latest release
+        # bash = -eo pipefail: a failed download fails the step instead of skipping the check
+        shell: bash
+        run: |
+          built=$(jq '.files.routes.count' out/catalogue/version.json)
+          (( built > 0 )) || { echo "::error::No routes built, not publishing"; exit 1; }
+          latest=$(gh release list -R "$GITHUB_REPOSITORY" -L 50 --json tagName -q '[.[].tagName | select(startswith("routes-"))] | max // ""')
+          [[ -n "$latest" ]] || { echo "::notice::No earlier routes release to compare with"; exit 0; }
+          gh release download "$latest" -R "$GITHUB_REPOSITORY" -p version.json -O /tmp/published.json
+          published=$(jq '.files.routes.count' /tmp/published.json)
+          echo "routes: built ${built}, ${latest} has ${published}"
+          # After a change of config/pilot-region.env the route count changes on purpose
+          if [[ "$(jq -c .area out/catalogue/version.json)" != "$(jq -c .area /tmp/published.json)" ]]; then
+            echo "::notice::Area changed: route count not compared"
+            exit 0
+          fi
+          # A broken download or a bad OSM edit shouldn't wipe the catalogue: refuse to drop >10%
+          if (( built * 10 < published * 9 )); then
+            echo "::error::Only ${built} routes built, ${published} published: more than 10% fewer, not publishing"
+            exit 1
+          fi
+
+      - name: Report
+        if: always()
+        run: |
+          if [[ -f out/routes/report.md ]]; then
+            { ls -lh out/*.pmtiles out/catalogue 2>/dev/null | sed 's/^/    /'; echo; cat out/routes/report.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: route-report
+          path: out/routes/report.md
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # ---- publish (scheduled runs and manual runs with "publish" ticked)
+      - name: Publish the release
+        if: env.PUBLISH == 'true'
+        run: |
+          mkdir release
+          cp out/routes.pmtiles out/terrain.pmtiles out/catalogue/* release/
+          (cd release && sha256sum * > SHA256SUMS)
+          # With the time, so a second build on the same day gets its own release
+          tag="routes-$(date -u +%Y-%m-%d-%H%M)"
+          gh release create "$tag" release/* -R "$GITHUB_REPOSITORY" --latest=false \
+            --title "Pilot routes and terrain, $(date -u '+%Y-%m-%d %H:%M') UTC" \
+            --notes "Route catalogue and route tiles (OpenStreetMap, ODbL) and terrain tiles (TINITALY/INGV, CC BY 4.0) for the pilot region. Check with \`sha256sum -c SHA256SUMS\`."
+          echo "**Published:** $tag" >> "$GITHUB_STEP_SUMMARY"

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Downloads the build inputs into data/sources/: the Italy OpenStreetMap extract (config/pilot-region.env)
-# and Planetiler's other inputs (sea polygons, Natural Earth, lake centre lines), each only if missing.
+# and, for the basemap, Planetiler's other inputs (sea polygons, Natural Earth, lake centre lines),
+# each only if missing.
 #
-#   scripts/fetch-sources.sh                  a fresh extract (scheduled and manual builds)
-#   scripts/fetch-sources.sh --reuse-extract  keep an extract already there (dry runs: a cache)
+#   scripts/fetch-sources.sh [--reuse-extract] [--basemap]
+#     --reuse-extract  keep an extract already there (dry runs: a cache); otherwise a fresh one
+#     --basemap        Planetiler's other inputs too (build-italy.yml)
 #
 # With retries: Geofabrik and the other hosts are free services that sometimes refuse connections
 # (GitHub runners share IP addresses with many other projects). Planetiler skips downloading files
@@ -13,6 +15,14 @@ cd "$(dirname "$0")/.."
 source config/pilot-region.env
 USER_AGENT="${USER_AGENT:-aret-maps build (+https://github.com/aret-app/aret-maps)}"
 mkdir -p data/sources
+reuse=false basemap=false
+for arg in "$@"; do
+  case "$arg" in
+    --reuse-extract) reuse=true ;;
+    --basemap) basemap=true ;;
+    *) echo "usage: $0 [--reuse-extract] [--basemap]" >&2; exit 1 ;;
+  esac
+done
 fetch() { curl -fL -A "$USER_AGENT" --retry 5 --retry-all-errors --retry-delay 60 --connect-timeout 30 -o "$2" "$1"; }
 
 # Italy extract. First Geofabrik, checked against its MD5 (tried again if the daily update lands
@@ -31,7 +41,7 @@ from_geofabrik() {
   done
   return 1
 }
-if [[ "${1:-}" == --reuse-extract && -f "$pbf" ]]; then
+if [[ "$reuse" == true && -f "$pbf" ]]; then
   source_name="cache of the latest weekly build (dry run)"
 elif from_geofabrik; then
   source_name="Geofabrik (MD5 ok)"
@@ -51,7 +61,8 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   echo "**OSM extract:** ${source_name}, $(du -h "$pbf" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-# Planetiler's other inputs, only when missing (the workflows cache them for a month)
+# Planetiler's other inputs, only when missing (build-italy.yml caches them for a month)
+[[ "$basemap" == true ]] || { ls -lh data/sources; exit 0; }
 while read -r file url; do
   [[ -f "data/sources/$file" ]] || fetch "$url" "data/sources/$file"
 done <<'LIST'
