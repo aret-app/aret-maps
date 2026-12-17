@@ -2,7 +2,7 @@
 # Downloads the TINITALY 1.1 elevation tiles (INGV, 10 m, CC BY 4.0) covering an area — aret-maps#5.
 #
 # Usage:  scripts/fetch-dem.sh          tiles for the pilot region (BBOX), 11 tiles, ~1.3 GB
-#         scripts/fetch-dem.sh italy    all of Italy: the 193 tiles, ~19 GB unzipped
+#         scripts/fetch-dem.sh italy    all of Italy: the 193 tiles, ~8 GB of zips
 #         scripts/fetch-dem.sh test     tiles for the Pania test area (TEST_BBOX), 1 tile
 # Output: data/dem/tinitaly/<tile>.tif (git-ignored). Tiles already there are kept: TINITALY
 #         rarely changes, so this downloads each tile once.
@@ -11,7 +11,7 @@
 # 2026-12-17; squares of only sea aren't published), so a failed download always fails the script.
 #
 # With DEM_MIRROR=<release tag> (CI), tiles come from that GitHub Release of this repository, a copy
-# of INGV's zips, instead of INGV's server: all of Italy is ~15 GB a week. With DEM_MIRROR_UPLOAD=true
+# of INGV's zips, instead of INGV's server: all of Italy is ~8 GB a week. With DEM_MIRROR_UPLOAD=true
 # a tile the copy lacks is downloaded from INGV and added to it (the release is made if missing).
 #
 # Credit required by the licence (also in the README and in routes.geojson):

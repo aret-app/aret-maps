@@ -1,15 +1,17 @@
-# Weekly build of the route catalogue and terrain tiles of all of Italy (ADR-0015, ADR-0017), published
+# Weekly build of the route catalogue and route tiles of all of Italy (ADR-0015, ADR-0017), published
 # as a GitHub Release (`routes-YYYY-MM-DD-HHMM`) that the servers download (aret-infra
-# server/fetch-maps.sh). Runs the same scripts as a laptop: scripts/build-routes.sh, build-terrain.sh.
+# server/fetch-maps.sh). Runs the same scripts as a laptop: scripts/fetch-dem.sh, build-routes.sh.
 #
 #   schedule      every Monday 03:00 UTC: fresh OpenStreetMap extract → build → publish
 #   manual run    Actions → "Publish routes" → Run workflow ("publish" unticked = dry run of Italy)
 #   pull request  touching the build scripts, the tool or this file → dry run of the pilot region
 #                 (config/pilot-region.env), minutes instead of hours
 #
-# Elevation tiles come from the release `tinitaly-1.1`, a copy of INGV's TINITALY zips that runs other
-# than pull requests fill from INGV where a tile is missing (scripts/fetch-dem.sh): ~15 GB, too big
-# for the Actions cache, and too much to take from INGV's server every week.
+# Elevation tiles (for the routes' profiles) come from the release `tinitaly-1.1`, a copy of INGV's
+# TINITALY zips that runs other than pull requests fill from INGV where a tile is missing
+# (scripts/fetch-dem.sh): ~8 GB, too big for the Actions cache, and too much to take from INGV's server
+# every week. The terrain tiles have their own release, built only when they can change
+# (publish-terrain.yml).
 
 name: Publish routes
 
@@ -59,7 +61,7 @@ jobs:
         with:
           persist-credentials: false   # later steps get only the token they need
 
-      # All of Italy: ~19 GB of elevation tiles, plus the extract and the outputs
+      # All of Italy: ~10 GB of elevation tiles, plus the extract and the outputs
       - name: Free disk space (preinstalled SDKs we don't use)
         if: env.AREA == 'italy'
         run: |
@@ -135,9 +137,6 @@ jobs:
       - name: Route catalogue and route tiles
         run: scripts/build-routes.sh "$AREA"
 
-      - name: Terrain tiles
-        run: scripts/build-terrain.sh "$AREA"
-
       - name: Sanity check against the latest release
         # bash = -eo pipefail: a failed download fails the step instead of skipping the check
         shell: bash
@@ -180,11 +179,11 @@ jobs:
         if: env.PUBLISH == 'true'
         run: |
           mkdir release
-          cp out/routes.pmtiles out/terrain.pmtiles out/catalogue/* release/
+          cp out/routes.pmtiles out/catalogue/* release/
           (cd release && sha256sum * > SHA256SUMS)
           # With the time, so a second build on the same day gets its own release
           tag="routes-$(date -u +%Y-%m-%d-%H%M)"
           gh release create "$tag" release/* -R "$GITHUB_REPOSITORY" --latest=false \
-            --title "Routes and terrain of all of Italy, $(date -u '+%Y-%m-%d %H:%M') UTC" \
-            --notes "Route catalogue and route tiles (OpenStreetMap, ODbL) and terrain tiles (TINITALY/INGV, CC BY 4.0) for all of Italy. Check with \`sha256sum -c SHA256SUMS\`."
+            --title "Routes of all of Italy, $(date -u '+%Y-%m-%d %H:%M') UTC" \
+            --notes "Route catalogue and route tiles (OpenStreetMap, ODbL; elevation TINITALY/INGV, CC BY 4.0) for all of Italy. Check with \`sha256sum -c SHA256SUMS\`."
           echo "**Published:** $tag" >> "$GITHUB_STEP_SUMMARY"
