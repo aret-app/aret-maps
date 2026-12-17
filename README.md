@@ -6,11 +6,13 @@ The backend's places-svc serves the tiles to the app, behind the login.
 | Release | Built | Files |
 |---|---|---|
 | `italy-YYYY-MM-DD-HHMM` | 1st of every month ([`build-italy.yml`](.github/workflows/build-italy.yml), [`config/italy.env`](config/italy.env)) | `italy.pmtiles` basemap (Planetiler, OpenMapTiles schema, z0–14); `valhalla_tiles.tar` routing graph and the `admins.sqlite` it was built with |
-| `routes-YYYY-MM-DD-HHMM` | every Monday ([`publish-routes.yml`](.github/workflows/publish-routes.yml), [`config/pilot-region.env`](config/pilot-region.env)) | `routes.pmtiles` route tiles (layer `routes`, z9–14); `terrain.pmtiles` Terrain-RGB relief (512 px, z5–12); `routes.geojson.gz`, `places.geojson.gz`, `version.json`: the catalogue places-svc loads |
+| `routes-YYYY-MM-DD-HHMM` | every Monday, all of Italy ([`publish-routes.yml`](.github/workflows/publish-routes.yml), [`config/italy.env`](config/italy.env)) | `routes.pmtiles` route tiles (layer `routes`, z9–14); `terrain.pmtiles` Terrain-RGB relief (512 px, z5–12); `routes.geojson.gz`, `places.geojson.gz`, `version.json`: the catalogue places-svc loads |
 
 Every release has `SHA256SUMS`. Files over GitHub's 2 GiB limit come in parts: `cat name.part-* > name`.
 Manual runs: Actions → the workflow → *Run workflow* (untick **publish** for a dry run). Pull requests
-touching a build get a dry run on the cached extract of the latest weekly build.
+touching a build get a dry run on the cached extract of the latest weekly build (routes: the pilot region,
+[`config/pilot-region.env`](config/pilot-region.env)). `tinitaly-1.1` is an unchanged copy of INGV's
+elevation tiles that the weekly build downloads instead of INGV's server.
 
 ## Building on a laptop
 Needs Rust ([rustup](https://rustup.rs), version pinned in `rust-toolchain.toml`), `brew install tippecanoe`
@@ -20,6 +22,7 @@ scripts/fetch-sources.sh                                  # the Italy extract, ~
 scripts/fetch-dem.sh test && scripts/build-routes.sh test # ~30 routes around Pania della Croce
 scripts/build-terrain.sh test                             # out/terrain.pmtiles
 scripts/fetch-dem.sh && scripts/build-routes.sh           # the whole pilot region
+scripts/fetch-dem.sh italy && scripts/build-routes.sh italy # all of Italy: ~19 GB of elevation tiles
 ```
 `build-routes.sh` writes `out/routes.pmtiles`, `out/catalogue/` and, for review, `out/routes/report.md`
 (complete/incomplete counts, incomplete CAI routes with OpenStreetMap links, elevation checks). Drag a
@@ -49,7 +52,8 @@ relation touching the area and joins each route's ways into lines.
 [`scripts/fetch-sources.sh`](scripts/fetch-sources.sh): the extract from Geofabrik with retries and an MD5
 check, OpenStreetMap France if Geofabrik refuses; with `--basemap`, Planetiler's sea polygons and Natural
 Earth (cached a month). [`scripts/fetch-dem.sh`](scripts/fetch-dem.sh): the TINITALY tiles the area
-needs, once (cached in CI). Every download names this project in its User-Agent.
+needs among those INGV publishes ([`config/tinitaly-tiles.txt`](config/tinitaly-tiles.txt)), once; in CI
+from the `tinitaly-1.1` release. Every download names this project in its User-Agent.
 
 ## Licences and credits
 - Code: BSD-3-Clause.

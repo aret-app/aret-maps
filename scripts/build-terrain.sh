@@ -2,18 +2,21 @@
 # Builds the terrain tiles for the hillshade and for the elevation of planned routes: TINITALY
 # elevation (INGV, CC BY 4.0) as Terrain-RGB PNG tiles, 512 × 512 px, zoom 5–12, in one PMTiles file.
 #
-# Usage:  scripts/build-terrain.sh          whole pilot region (BBOX), ~630 tiles, ~2 min
+# Usage:  scripts/build-terrain.sh          whole pilot region (BBOX), ~450 tiles, ~2 min
+#         scripts/build-terrain.sh italy    all of Italy (config/italy.env)
 #         scripts/build-terrain.sh test     small area around Pania della Croce (TEST_BBOX)
+# Tiles with no elevation at all (sea) are left out.
 # Output: out/terrain.pmtiles
-# Needs:  the elevation tiles from scripts/fetch-dem.sh (same "test" argument), Rust (rustup).
+# Needs:  the elevation tiles from scripts/fetch-dem.sh (same argument), Rust (rustup).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source config/pilot-region.env
 
 case "${1:-}" in
-  "")   AREA="$BBOX" ;;
-  test) AREA="$TEST_BBOX" ;;
-  *)    echo "usage: $0 [test]"; exit 1 ;;
+  ""|pilot) AREA="$BBOX" ;;
+  test)    AREA="$TEST_BBOX" ;;
+  italy)   AREA="$(source config/italy.env && echo "$BBOX")"; echo "==> All of Italy: $AREA" ;;
+  *)       echo "usage: $0 [pilot|italy|test]"; exit 1 ;;
 esac
 
 DEM="data/dem/tinitaly"

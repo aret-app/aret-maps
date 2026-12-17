@@ -12,7 +12,8 @@
 //! Tiles are 512 × 512 pixels, zoom 5–12: at zoom 12 one pixel is ~14 m, about TINITALY's 10 m
 //! cells, and MapLibre enlarges zoom 12 for closer views. Zoom 12 is sampled from the model
 //! (bilinear); each lower zoom averages the four tiles below it, so distant views stay smooth.
-//! Where the model has no data (sea, outside Italy) the height is 0.
+//! Where the model has no data (sea, outside Italy) the height is 0, and a tile with no data at all
+//! isn't written: the map and places-svc treat a missing tile as no elevation.
 //!
 //! Encoding: `height = -10000 + (R × 65536 + G × 256 + B) × 0.1` metres.
 
@@ -39,7 +40,7 @@ const HALF: usize = TILE_SIZE / 2;
 
 /// Elevations of one tile, row by row from the north-west corner.
 type Grid = Vec<f32>;
-/// What a worker returns: each zoom-12 tile's half-size grid, by (x, y).
+/// What a worker returns: each written zoom-12 tile's half-size grid, by (x, y).
 type Halves = Result<Vec<((u32, u32), Grid)>, String>;
 /// The output file, shared by the workers.
 type Output = Mutex<PmTilesStreamWriter<BufWriter<File>>>;
@@ -73,10 +74,13 @@ pub fn build(
             .map(|part| {
                 scope.spawn(move || {
                     part.iter()
-                        .map(|&(x, y)| {
-                            let grid = sample(dem, MAX_ZOOM, x, y);
-                            add_png(output, MAX_ZOOM, x, y, &grid).map_err(|e| e.to_string())?;
-                            Ok(((x, y), halve(&grid)))
+                        .filter_map(|&(x, y)| {
+                            let grid = sample(dem, MAX_ZOOM, x, y)?;
+                            Some(
+                                add_png(output, MAX_ZOOM, x, y, &grid)
+                                    .map(|()| ((x, y), halve(&grid)))
+                                    .map_err(|e| e.to_string()),
+                            )
                         })
                         .collect::<Result<Vec<_>, String>>()
                 })
@@ -96,9 +100,10 @@ pub fn build(
             halves.insert(key, half);
         }
     }
-    written += tiles.len();
+    written += halves.len();
     eprintln!(
-        "  zoom {MAX_ZOOM}: {} tiles ({:.0} s)",
+        "  zoom {MAX_ZOOM}: {} tiles with elevation of {} ({:.0} s)",
+        halves.len(),
         tiles.len(),
         started.elapsed().as_secs_f64()
     );
@@ -158,16 +163,20 @@ fn position(zoom: u8, x: u32, y: u32, px: f64, py: f64) -> (f64, f64) {
     (lon, merc_y.sinh().atan().to_degrees())
 }
 
-/// Elevations at the centre of every pixel of a tile; 0 where the model has none.
-fn sample(dem: &Dem, zoom: u8, x: u32, y: u32) -> Grid {
+/// Elevations at the centre of every pixel of a tile, 0 where the model has none; `None` when it
+/// has none anywhere in the tile.
+fn sample(dem: &Dem, zoom: u8, x: u32, y: u32) -> Option<Grid> {
     let mut grid = Vec::with_capacity(TILE_SIZE * TILE_SIZE);
+    let mut any = false;
     for row in 0..TILE_SIZE {
         for column in 0..TILE_SIZE {
             let point = position(zoom, x, y, column as f64 + 0.5, row as f64 + 0.5);
-            grid.push(dem.elevation(point).unwrap_or(0.0) as f32);
+            let height = dem.elevation(point);
+            any |= height.is_some();
+            grid.push(height.unwrap_or(0.0) as f32);
         }
     }
-    grid
+    any.then_some(grid)
 }
 
 /// The tile at half size: each pixel the mean of 2 × 2.

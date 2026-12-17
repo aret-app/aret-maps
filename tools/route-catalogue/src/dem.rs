@@ -5,6 +5,7 @@
 //! that format (and refuses anything else) and samples it with bilinear interpolation, reading only
 //! the few cells it needs from disk, so memory stays small however many tiles there are.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -52,8 +53,19 @@ struct Tile {
 /// All tiles of a folder, plus the WGS 84 → UTM 32N conversion.
 pub struct Dem {
     tiles: Vec<Tile>,
+    /// The tiles overlapping each 50 km square ([`square`]): all of Italy is ~190 tiles, too many
+    /// to try one by one for every pixel.
+    squares: HashMap<(i64, i64), Vec<usize>>,
     geographic: Proj,
     utm: Proj,
+}
+
+/// The 50 km square of a UTM position.
+fn square(easting: f64, northing: f64) -> (i64, i64) {
+    (
+        (easting / 50_000.0).floor() as i64,
+        (northing / 50_000.0).floor() as i64,
+    )
 }
 
 impl Dem {
@@ -72,9 +84,22 @@ impl Dem {
             .iter()
             .map(|path| Tile::open(path))
             .collect::<Result<Vec<Tile>, DemError>>()?;
+        let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for (index, tile) in tiles.iter().enumerate() {
+            let (west, north) = square(tile.left, tile.top);
+            let right = tile.left + tile.width as f64 * tile.cell;
+            let bottom = tile.top - tile.height as f64 * tile.cell;
+            let (east, south) = square(right, bottom);
+            for x in west..=east {
+                for y in south..=north {
+                    squares.entry((x, y)).or_default().push(index);
+                }
+            }
+        }
         let (geographic, utm) = projections()?;
         Ok(Self {
             tiles,
+            squares,
             geographic,
             utm,
         })
@@ -88,9 +113,15 @@ impl Dem {
     /// Elevation in metres at a WGS 84 position, or `None` outside the tiles or on missing data.
     pub fn elevation(&self, (lon, lat): (f64, f64)) -> Option<f64> {
         let (easting, northing) = self.to_utm((lon, lat))?;
-        self.tiles
+        self.at(easting, northing)
+    }
+
+    /// Elevation at a UTM 32N position, from the tiles of its 50 km square.
+    fn at(&self, easting: f64, northing: f64) -> Option<f64> {
+        self.squares
+            .get(&square(easting, northing))?
             .iter()
-            .find_map(|tile| tile.sample(easting, northing))
+            .find_map(|&index| self.tiles[index].sample(easting, northing))
     }
 
     /// WGS 84 longitude/latitude in degrees → UTM 32N easting/northing in metres.
@@ -113,8 +144,10 @@ fn projections() -> Result<(Proj, Proj), DemError> {
     ))
 }
 
-/// Names of the TINITALY 1.1 tiles covering `area`, e.g. `w49060_s10`: zone 32 ("w"), the 50 km
-/// square starting 4,900 km north and 600 km east. Some names may not exist (sea-only squares).
+/// Names of the TINITALY 1.1 tiles covering `area`, e.g. `w49060_s10`: the 50 km square of UTM
+/// zone 32 starting 4,900 km north and 600 km east (`e41005_s10`: 4,100 km north, 1,050 km east;
+/// `w41510_s10`: 4,150 km north, 1,000 km east).
+/// Some names may not exist (sea-only squares).
 pub fn tile_names(area: &crate::catalogue::BoundingBox) -> Result<Vec<String>, DemError> {
     let (geographic, utm) = projections()?;
     let mut names = std::collections::BTreeSet::new();
@@ -129,7 +162,13 @@ pub fn tile_names(area: &crate::catalogue::BoundingBox) -> Result<Vec<String>, D
                 .map_err(|error| DemError(format!("projecting {lon},{lat}: {error:?}")))?;
             let north = (point.1 / 50_000.0).floor() as i64 * 5;
             let east = (point.0 / 50_000.0).floor() as i64 * 5;
-            names.insert(format!("w{north:03}{east:02}_s10"));
+            // INGV's names past 1,000 km east: `w…10` for the 1,000 km column (Etna: w41510), then
+            // `e…05` for 1,050 km, `e…10` for 1,100 km… (config/tinitaly-tiles.txt)
+            names.insert(match east {
+                ..100 => format!("w{north:03}{east:02}_s10"),
+                100 => format!("w{north:03}10_s10"),
+                _ => format!("e{north:03}{:02}_s10", east - 100),
+            });
         }
     }
     Ok(names.into_iter().collect())
@@ -359,6 +398,7 @@ impl Header {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::catalogue::BoundingBox;
 
     /// Writes a tiny TINITALY-like tile: `width` × `height` cells of 10 m whose top-left corner is
     /// at (`left`, `top`) in UTM 32N, with `value(column, row)` as elevation.
@@ -484,6 +524,52 @@ pub mod tests {
         // Outside, or too close to the edge for four neighbours
         assert_eq!(tile.sample(599_000.0, 4_900_000.0), None);
         assert_eq!(tile.sample(600_049.0, 4_900_001.0), None);
+    }
+
+    #[test]
+    fn finds_a_tile_across_a_square_edge() {
+        let folder = temp_folder("squares");
+        // Crosses the 650 km line, as TINITALY's tiles overlap their neighbours by a few cells
+        write_tile(
+            &folder.join("t.tif"),
+            (4, 4),
+            (649_980.0, 4_900_040.0),
+            |_, _| 70.0,
+        );
+        let dem = Dem::open(&folder).expect("open");
+        assert_eq!(dem.at(649_995.0, 4_900_015.0), Some(70.0));
+        assert_eq!(dem.at(650_005.0, 4_900_015.0), Some(70.0));
+        assert_eq!(
+            dem.at(700_005.0, 4_900_015.0),
+            None,
+            "no tile in that square"
+        );
+    }
+
+    #[test]
+    fn names_eastern_tiles_e() {
+        // Lecce, ~1,290 km east in zone 32; Pania della Croce, ~600 km
+        let lecce = BoundingBox {
+            west: 18.16,
+            south: 40.34,
+            east: 18.17,
+            north: 40.35,
+        };
+        assert_eq!(tile_names(&lecce).expect("names"), ["e45025_s10"]);
+        let etna = BoundingBox {
+            west: 14.99,
+            south: 37.74,
+            east: 15.0,
+            north: 37.75,
+        };
+        assert_eq!(tile_names(&etna).expect("names"), ["w41510_s10"]);
+        let pania = BoundingBox {
+            west: 10.32,
+            south: 44.03,
+            east: 10.33,
+            north: 44.04,
+        };
+        assert_eq!(tile_names(&pania).expect("names"), ["w48560_s10"]);
     }
 
     #[test]
