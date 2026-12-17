@@ -166,16 +166,26 @@ fn position(zoom: u8, x: u32, y: u32, px: f64, py: f64) -> (f64, f64) {
 /// Elevations at the centre of every pixel of a tile, 0 where the model has none; `None` when it
 /// has none anywhere in the tile.
 fn sample(dem: &Dem, zoom: u8, x: u32, y: u32) -> Option<Grid> {
-    let mut grid = Vec::with_capacity(TILE_SIZE * TILE_SIZE);
-    let mut any = false;
-    for row in 0..TILE_SIZE {
-        for column in 0..TILE_SIZE {
-            let point = position(zoom, x, y, column as f64 + 0.5, row as f64 + 0.5);
-            let height = dem.elevation(point);
-            any |= height.is_some();
-            grid.push(height.unwrap_or(0.0) as f32);
-        }
+    let utm: Vec<Option<(f64, f64)>> = (0..TILE_SIZE * TILE_SIZE)
+        .map(|i| {
+            let (row, column) = (i / TILE_SIZE, i % TILE_SIZE);
+            dem.to_utm(position(zoom, x, y, column as f64 + 0.5, row as f64 + 0.5))
+        })
+        .collect();
+    // The model's cells under the tile, read at once (Dem::window)
+    let window = dem.window(utm.iter().flatten().copied());
+    if window.is_empty() {
+        return None;
     }
+    let mut any = false;
+    let grid = utm
+        .iter()
+        .map(|point| {
+            let height = point.and_then(|(easting, northing)| window.at(easting, northing));
+            any |= height.is_some();
+            height.unwrap_or(0.0) as f32
+        })
+        .collect();
     any.then_some(grid)
 }
 

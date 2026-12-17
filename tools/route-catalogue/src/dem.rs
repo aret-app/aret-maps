@@ -130,6 +130,89 @@ impl Dem {
         proj4rs::transform::transform(&self.geographic, &self.utm, &mut point).ok()?;
         Some(point)
     }
+
+    /// The cells around UTM 32N `points`, read at once: one read per grid row instead of two per
+    /// point, for a terrain tile's 262,144 pixels. Meant for small areas (a terrain tile covers
+    /// ~700 × 700 cells, ~2 MB).
+    pub fn window(&self, points: impl Iterator<Item = (f64, f64)>) -> Window<'_> {
+        let (mut west, mut south) = (f64::INFINITY, f64::INFINITY);
+        let (mut east, mut north) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for (easting, northing) in points {
+            (west, east) = (west.min(easting), east.max(easting));
+            (south, north) = (south.min(northing), north.max(northing));
+        }
+        let mut blocks = HashMap::new();
+        if west.is_finite() {
+            let ((x0, y0), (x1, y1)) = (square(west, south), square(east, north));
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    for &index in self.squares.get(&(x, y)).into_iter().flatten() {
+                        if !blocks.contains_key(&index)
+                            && let Some(block) = self.tiles[index].block((west, south, east, north))
+                        {
+                            blocks.insert(index, block);
+                        }
+                    }
+                }
+            }
+        }
+        Window { dem: self, blocks }
+    }
+}
+
+/// Cells of the elevation model read in advance by [`Dem::window`]; answers exactly as [`Dem`].
+pub struct Window<'a> {
+    dem: &'a Dem,
+    /// Per tile index, the cells read from it.
+    blocks: HashMap<usize, Block>,
+}
+
+impl Window<'_> {
+    /// No cells: the area has no elevation model (sea, outside Italy).
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
+    /// Elevation at a UTM 32N position, as [`Dem`] would give it; positions outside the cells read
+    /// are read from the file.
+    pub fn at(&self, easting: f64, northing: f64) -> Option<f64> {
+        self.dem
+            .squares
+            .get(&square(easting, northing))?
+            .iter()
+            .find_map(|&index| {
+                let tile = &self.dem.tiles[index];
+                match self.blocks.get(&index) {
+                    Some(block) => tile.sample_with(easting, northing, |row, column| {
+                        block
+                            .pair(row, column)
+                            .map_or_else(|| tile.pair(row, column), |[a, b]| tile.valid_pair(a, b))
+                    }),
+                    None => tile.sample(easting, northing),
+                }
+            })
+    }
+}
+
+/// A rectangle of one tile's cells.
+struct Block {
+    row: usize,
+    column: usize,
+    columns: usize,
+    rows: usize,
+    cells: Vec<f32>,
+}
+
+impl Block {
+    /// Cells (`row`, `column`) and (`row`, `column` + 1) as stored, if inside the block.
+    fn pair(&self, row: usize, column: usize) -> Option<[f32; 2]> {
+        let (r, c) = (row.checked_sub(self.row)?, column.checked_sub(self.column)?);
+        if r >= self.rows || c + 1 >= self.columns {
+            return None;
+        }
+        let at = r * self.columns + c;
+        Some([self.cells[at], self.cells[at + 1]])
+    }
 }
 
 /// WGS 84 longitude/latitude and UTM 32N, TINITALY's grid.
@@ -247,6 +330,16 @@ impl Tile {
     /// Bilinear interpolation between the four cell centres around the point, or `None` if the
     /// point isn't well inside this tile or a cell has no data.
     fn sample(&self, easting: f64, northing: f64) -> Option<f64> {
+        self.sample_with(easting, northing, |row, column| self.pair(row, column))
+    }
+
+    /// [`Self::sample`] with the cells from `pair`.
+    fn sample_with(
+        &self,
+        easting: f64,
+        northing: f64,
+        pair: impl Fn(usize, usize) -> Option<[f64; 2]>,
+    ) -> Option<f64> {
         let x = (easting - self.left) / self.cell - 0.5;
         let y = (self.top - northing) / self.cell - 0.5;
         if x < 0.0 || y < 0.0 {
@@ -257,8 +350,8 @@ impl Tile {
             return None;
         }
         let (dx, dy) = (x - column as f64, y - row as f64);
-        let [a, b] = self.pair(row, column)?;
-        let [c, d] = self.pair(row + 1, column)?;
+        let [a, b] = pair(row, column)?;
+        let [c, d] = pair(row + 1, column)?;
         let top = a * (1.0 - dx) + b * dx;
         let bottom = c * (1.0 - dx) + d * dx;
         Some(top * (1.0 - dy) + bottom * dy)
@@ -275,9 +368,53 @@ impl Tile {
         }
         let first = f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
         let second = f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        self.valid_pair(first, second)
+    }
+
+    /// Two cells as elevations, or `None` if either has no data.
+    fn valid_pair(&self, first: f32, second: f32) -> Option<[f64; 2]> {
         let valid =
             |value: f32| (value != self.nodata && value > -1000.0).then_some(f64::from(value));
         Some([valid(first)?, valid(second)?])
+    }
+
+    /// The cells bilinear sampling needs for positions in `(west, south, east, north)` (UTM),
+    /// read one row at a time; `None` if the area misses this tile.
+    fn block(&self, (west, south, east, north): (f64, f64, f64, f64)) -> Option<Block> {
+        let column_of = |easting: f64| ((easting - self.left) / self.cell - 0.5).floor();
+        let row_of = |northing: f64| ((self.top - northing) / self.cell - 0.5).floor();
+        let last = |n: usize| n as f64 - 1.0;
+        let first_column = column_of(west).max(0.0);
+        let last_column = (column_of(east) + 1.0).min(last(self.width));
+        let first_row = row_of(north).max(0.0);
+        let last_row = (row_of(south) + 1.0).min(last(self.height));
+        if first_column > last_column || first_row > last_row {
+            return None;
+        }
+        let (column, row) = (first_column as usize, first_row as usize);
+        let columns = last_column as usize - column + 1;
+        let rows = last_row as usize - row + 1;
+        let mut cells = vec![0f32; rows * columns];
+        let mut bytes = vec![0u8; columns * 4];
+        for (r, out) in cells.chunks_mut(columns).enumerate() {
+            let at = row + r;
+            let strip = self.strip_offsets[at / self.rows_per_strip];
+            let offset = strip + (((at % self.rows_per_strip) * self.width + column) * 4) as u64;
+            if let Err(error) = self.file.read_exact_at(&mut bytes, offset) {
+                eprintln!("{}: {error}", self.path.display());
+                return None;
+            }
+            for (cell, value) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                *cell = f32::from_le_bytes(*value);
+            }
+        }
+        Some(Block {
+            row,
+            column,
+            columns,
+            rows,
+            cells,
+        })
     }
 }
 
@@ -570,6 +707,58 @@ pub mod tests {
             north: 44.04,
         };
         assert_eq!(tile_names(&pania).expect("names"), ["w48560_s10"]);
+    }
+
+    #[test]
+    fn a_window_answers_as_the_files() {
+        let folder = temp_folder("window");
+        // Two tiles side by side with a gap of no data, uneven heights
+        let height = |c: usize, r: usize| {
+            if (c, r) == (3, 4) {
+                -9999.0
+            } else {
+                (c * 7 + r * 13 % 5) as f32
+            }
+        };
+        write_tile(
+            &folder.join("a.tif"),
+            (10, 10),
+            (649_950.0, 4_900_100.0),
+            height,
+        );
+        write_tile(
+            &folder.join("b.tif"),
+            (10, 10),
+            (650_050.0, 4_900_100.0),
+            height,
+        );
+        let dem = Dem::open(&folder).expect("open");
+        // Positions over both tiles, their edges and beyond, every 3.7 m
+        let points: Vec<(f64, f64)> = (0..60)
+            .flat_map(|i| {
+                (0..30).map(move |j| {
+                    (
+                        649_940.0 + 3.7 * f64::from(i),
+                        4_900_000.0 + 3.7 * f64::from(j),
+                    )
+                })
+            })
+            .collect();
+        // A window over part of them: inside it from memory, outside from the files, all the same
+        let window = dem.window(points[..900].iter().copied());
+        assert!(!window.is_empty());
+        for &(easting, northing) in &points {
+            assert_eq!(
+                window.at(easting, northing),
+                dem.at(easting, northing),
+                "{easting} {northing}"
+            );
+        }
+        assert!(
+            dem.window([(800_000.0, 4_900_000.0)].into_iter())
+                .is_empty(),
+            "no tile there"
+        );
     }
 
     #[test]
