@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds the pre-built route catalogue for the pilot region — ADR-0015, aret-maps#4.
+# Builds the pre-built route catalogue — ADR-0015, aret-maps#4.
 #
-# Usage:  scripts/build-routes.sh          whole pilot region (BBOX), ~3,500 routes
+# Usage:  scripts/build-routes.sh          whole pilot region (BBOX), ~3,200 routes
+#         scripts/build-routes.sh italy    all of Italy (config/italy.env), ~35,000 routes, 1.5 GB of memory
 #         scripts/build-routes.sh test     small area around Pania della Croce (TEST_BBOX), ~30 routes
 # Output: out/routes/routes.geojson  full catalogue, ODbL (build output, too big to publish)
 #         out/routes/report.md       complete/incomplete counts, incomplete CAI routes to fix in OSM,
@@ -14,16 +15,17 @@
 #
 # Needs: data/sources/italy.osm.pbf (scripts/fetch-sources.sh), Rust (rustup),
 #        tippecanoe (brew install tippecanoe), and the elevation tiles from
-#        scripts/fetch-dem.sh (same "test" argument). Area: config/pilot-region.env.
+#        scripts/fetch-dem.sh (same argument). Area: config/pilot-region.env.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source config/pilot-region.env
 
 case "${1:-}" in
-  "")   AREA="$BBOX" ;;
-  test) AREA="$TEST_BBOX"; echo "==> Test area only: $AREA" ;;
-  *)    echo "usage: $0 [test]"; exit 1 ;;
+  ""|pilot) AREA="$BBOX" ;;
+  test)    AREA="$TEST_BBOX"; echo "==> Test area only: $AREA" ;;
+  italy)   AREA="$(source config/italy.env && echo "$BBOX")"; echo "==> All of Italy: $AREA" ;;
+  *)       echo "usage: $0 [pilot|italy|test]"; exit 1 ;;
 esac
 
 INPUT="data/sources/${OSM_AREA}.osm.pbf"
