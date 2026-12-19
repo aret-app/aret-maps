@@ -45,7 +45,8 @@ env:
   # Sent with every download, so the hosts can see who we are and how to reach the project
   USER_AGENT: "aret-maps weekly routes build (+https://github.com/aret-app/aret-maps)"
   PUBLISH: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
-  GH_TOKEN: ${{ github.token }}
+  # GH_TOKEN is given only to the steps that call gh, never to the build's (crates' build scripts,
+  # tippecanoe): code we don't control never sees a token that can write releases
   # The scripts' argument: all of Italy, or the pilot region for pull requests
   AREA: ${{ github.event_name == 'pull_request' && 'pilot' || 'italy' }}
   DEM_MIRROR: tinitaly-1.1
@@ -57,7 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # later steps get only the token they need
 
@@ -72,7 +73,7 @@ jobs:
       # ---- tools, pinned
       - name: Cache tippecanoe ${{ env.TIPPECANOE_VERSION }}
         id: tippecanoe-cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: ~/tippecanoe
           key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-ubuntu-24.04
@@ -104,7 +105,7 @@ jobs:
       # of downloading 2+ GB again. Scheduled and manual runs always download it fresh.
       - name: Reuse the latest weekly extract (dry runs only)
         if: env.PUBLISH != 'true'
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/sources/${{ steps.keys.outputs.area }}.osm.pbf
           key: osm-${{ steps.keys.outputs.area }}-${{ steps.keys.outputs.date }}
@@ -117,18 +118,20 @@ jobs:
       # cached for pull requests; all of Italy comes from the `tinitaly-1.1` release every time
       - name: Cache elevation tiles (pilot region)
         if: env.AREA == 'pilot'
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/dem/tinitaly
           key: tinitaly-1.1-${{ hashFiles('config/pilot-region.env') }}
           restore-keys: tinitaly-1.1-
 
       - name: Download missing elevation tiles
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: scripts/fetch-dem.sh "$AREA"
 
       - name: Keep this extract for dry runs
         if: env.PUBLISH == 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: data/sources/${{ steps.keys.outputs.area }}.osm.pbf
           key: osm-${{ steps.keys.outputs.area }}-${{ steps.keys.outputs.date }}
@@ -139,6 +142,8 @@ jobs:
 
       - name: Sanity check against the latest release
         # bash = -eo pipefail: a failed download fails the step instead of skipping the check
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           built=$(jq '.files.routes.count' out/catalogue/version.json)
@@ -166,7 +171,7 @@ jobs:
             { ls -lh out/*.pmtiles out/catalogue 2>/dev/null | sed 's/^/    /'; echo; cat out/routes/report.md; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: route-report
@@ -177,6 +182,8 @@ jobs:
       # ---- publish (scheduled runs and manual runs with "publish" ticked)
       - name: Publish the release
         if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir release
           cp out/routes.pmtiles out/catalogue/* release/
