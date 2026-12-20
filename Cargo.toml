@@ -16,7 +16,7 @@ publish = false
 # OpenStreetMap PBF reader (parallel, no C dependencies)
 osmpbf = "0.3.8"
 # geodesic lengths on the WGS 84 ellipsoid (same as PostGIS geography in aret-backend)
-geo = { version = "0.33.1", default-features = false }
+geo = { version = "0.34.0", default-features = false }
 serde_json = "1.0"
 # Terrain-RGB tiles for the hillshade (pure Rust)
 png = "0.18.1"
