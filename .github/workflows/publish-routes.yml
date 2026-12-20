@@ -73,7 +73,7 @@ jobs:
       # ---- tools, pinned
       - name: Cache tippecanoe ${{ env.TIPPECANOE_VERSION }}
         id: tippecanoe-cache
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/tippecanoe
           key: tippecanoe-${{ env.TIPPECANOE_VERSION }}-ubuntu-24.04
@@ -118,7 +118,7 @@ jobs:
       # cached for pull requests; all of Italy comes from the `tinitaly-1.1` release every time
       - name: Cache elevation tiles (pilot region)
         if: env.AREA == 'pilot'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/dem/tinitaly
           key: tinitaly-1.1-${{ hashFiles('config/pilot-region.env') }}
