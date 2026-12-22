@@ -22,6 +22,7 @@
 //!
 //! Normally run by `scripts/build-routes.sh`.
 
+mod admin;
 mod assemble;
 mod catalogue;
 mod dem;
@@ -153,7 +154,22 @@ fn run(
     };
 
     // Places (aret-maps#6) go next to the routes: out/routes → out/places
-    let places = places::select(data.places, &routes, area);
+    let mut places = places::select(data.places, &routes, area);
+    let admin_started = Instant::now();
+    let areas = admin::AdminAreas::new(&data.admin, &data.ways, &data.nodes);
+    let positions: Vec<(f64, f64)> = places.iter().map(|place| place.position).collect();
+    for (place, location) in places.iter_mut().zip(areas.locate(&positions)) {
+        place.location = location;
+    }
+    eprintln!(
+        "comune, province and region from {} comuni, {} provinces, {} regions ({} boundaries \
+         broken, {:.0} s)",
+        areas.count(admin::Level::Comune),
+        areas.count(admin::Level::Province),
+        areas.count(admin::Level::Region),
+        areas.broken,
+        admin_started.elapsed().as_secs_f64()
+    );
     let places_folder = output.with_file_name("places");
     std::fs::create_dir_all(&places_folder)?;
     std::fs::write(

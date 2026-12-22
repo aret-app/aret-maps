@@ -1,13 +1,15 @@
 //! Reads hiking route relations, their ways and their nodes from an OpenStreetMap PBF file.
 //!
 //! Three parallel passes over the file (relations, then the ways they use, then those ways' nodes),
-//! keeping only what the routes need: a 2 GB country extract fits in a few hundred MB of memory.
+//! keeping only what the routes and Italy's administrative boundaries ([`admin`]) need: a 2 GB
+//! country extract fits in about 2.5 GB of memory.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use osmpbf::{Element, ElementReader, RelMemberType};
 
+use crate::admin::{self, AdminRelation, Location};
 use crate::places::{self, Place};
 
 /// OpenStreetMap tags the catalogue keeps from each route relation.
@@ -35,6 +37,8 @@ pub type NodePositions = HashMap<i64, (f64, f64)>;
 
 /// Result of the node pass: positions of the wanted nodes, and the places mapped as nodes.
 type NodesAndPlaces = (Vec<(i64, (f64, f64))>, Vec<Place>);
+/// Result of the relation pass: hiking routes and Italian administrative areas.
+type RoutesAndAreas = (Vec<RouteRelation>, Vec<AdminRelation>);
 /// Result of the way pass: route member ways, and places mapped as ways (with their nodes).
 type WaysAndPlaces = (Vec<(i64, Vec<i64>)>, Vec<(Place, Vec<i64>)>);
 
@@ -55,7 +59,9 @@ pub struct RouteRelation {
 pub struct RouteData {
     /// All hiking route relations in the file.
     pub relations: Vec<RouteRelation>,
-    /// Node ids of each member way.
+    /// Italy's regions, provinces and comuni.
+    pub admin: Vec<AdminRelation>,
+    /// Node ids of each member way (of routes and of administrative areas).
     pub ways: WayNodes,
     /// Position of each node of those ways.
     pub nodes: NodePositions,
@@ -63,20 +69,26 @@ pub struct RouteData {
     pub places: Vec<Place>,
 }
 
-/// Reads all hiking route relations of `path` with their ways and nodes.
+/// Reads all hiking route relations of `path` with their ways and nodes, the places, and Italy's
+/// administrative areas.
 pub fn read(path: &Path) -> Result<RouteData, osmpbf::Error> {
-    let relations: Vec<RouteRelation> = ElementReader::from_path(path)?.par_map_reduce(
+    let (relations, admin): RoutesAndAreas = ElementReader::from_path(path)?.par_map_reduce(
         |element| match element {
-            Element::Relation(relation) => hiking_route(&relation).into_iter().collect(),
-            _ => Vec::new(),
+            Element::Relation(relation) => (
+                hiking_route(&relation).into_iter().collect(),
+                admin_area(&relation).into_iter().collect(),
+            ),
+            _ => (Vec::new(), Vec::new()),
         },
-        Vec::new,
-        concat,
+        || (Vec::new(), Vec::new()),
+        |(a1, b1), (a2, b2)| (concat(a1, a2), concat(b1, b2)),
     )?;
 
     let wanted_ways: HashSet<i64> = relations
         .iter()
-        .flat_map(|relation| relation.way_ids.iter().copied())
+        .flat_map(|relation| relation.way_ids.iter())
+        .chain(admin.iter().flat_map(|area| area.way_ids.iter()))
+        .copied()
         .collect();
     let (route_ways, way_places): WaysAndPlaces = ElementReader::from_path(path)?.par_map_reduce(
         |element| {
@@ -147,6 +159,7 @@ pub fn read(path: &Path) -> Result<RouteData, osmpbf::Error> {
 
     Ok(RouteData {
         relations,
+        admin,
         ways,
         nodes,
         places,
@@ -188,6 +201,20 @@ fn hiking_route(relation: &osmpbf::Relation<'_>) -> Option<RouteRelation> {
     })
 }
 
+/// The relation as an [`AdminRelation`] if it is an Italian region, province or comune.
+fn admin_area(relation: &osmpbf::Relation<'_>) -> Option<AdminRelation> {
+    let tags: Vec<(&str, &str)> = relation.tags().collect();
+    if !tags.contains(&("boundary", "administrative")) {
+        return None;
+    }
+    let way_ids = relation
+        .members()
+        .filter(|member| member.member_type == RelMemberType::Way)
+        .map(|member| member.member_id)
+        .collect();
+    admin::relation(relation.id(), &tags, way_ids)
+}
+
 /// When the OpenStreetMap data in the file was current (header `osmosis_replication_timestamp`),
 /// in seconds since 1970, if the file says.
 pub fn extract_timestamp(path: &Path) -> Option<i64> {
@@ -216,6 +243,7 @@ fn place(
         subkind,
         tags: kept,
         position,
+        location: Location::default(),
     })
 }
 
