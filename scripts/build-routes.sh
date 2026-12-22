@@ -2,7 +2,7 @@
 # Builds the pre-built route catalogue — ADR-0015, aret-maps#4.
 #
 # Usage:  scripts/build-routes.sh          whole pilot region (BBOX), ~3,200 routes
-#         scripts/build-routes.sh italy    all of Italy (config/italy.env), ~35,000 routes, 1.5 GB of memory
+#         scripts/build-routes.sh italy    all of Italy (config/italy.env), ~35,000 routes, 2.5 GB of memory
 #         scripts/build-routes.sh test     small area around Pania della Croce (TEST_BBOX), ~30 routes
 # Output: out/routes/routes.geojson  full catalogue, ODbL (build output, too big to publish)
 #         out/routes/report.md       complete/incomplete counts, incomplete CAI routes to fix in OSM,

@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 use geo::{Distance, Haversine, Point};
 use serde_json::{Value, json};
 
+use crate::admin::Location;
 use crate::catalogue::{BoundingBox, Route, round6};
 use crate::dem::Dem;
 
@@ -118,6 +119,8 @@ pub struct Place {
     pub tags: HashMap<String, String>,
     /// (longitude, latitude): the node, or the centre of the way's nodes.
     pub position: (f64, f64),
+    /// Comune, province and region ([`crate::admin`]).
+    pub location: Location,
 }
 
 impl Place {
@@ -150,7 +153,7 @@ impl Place {
             (None, None) => (None, None),
         };
         let name = self.tag("name:it").or(self.tag("name"));
-        json!({
+        let mut feature = json!({
             "type": "Feature",
             "id": format!("{}/{}", self.osm_type, self.id),
             "geometry": {
@@ -169,7 +172,26 @@ impl Place {
                 "operator": self.tag("operator"),
                 "capacity": self.tag("capacity"),
             },
-        })
+        });
+        // Absent when unknown
+        let Location {
+            comune,
+            province,
+            province_code,
+            region,
+        } = &self.location;
+        let location = [
+            ("comune", comune),
+            ("province", province),
+            ("province_code", province_code),
+            ("region", region),
+        ];
+        for (key, value) in location {
+            if let Some(value) = value {
+                feature["properties"][key] = json!(value);
+            }
+        }
+        feature
     }
 }
 
@@ -273,6 +295,24 @@ pub fn report(places: &[Place]) -> String {
         .iter()
         .filter(|place| place.kind == Kind::Peak && place.mapped_ele().is_none())
         .count();
+    let share = |count: usize| count as f64 * 100.0 / places.len().max(1) as f64;
+    let with = |part: fn(&Location) -> &Option<String>| {
+        share(
+            places
+                .iter()
+                .filter(|place| part(&place.location).is_some())
+                .count(),
+        )
+    };
+    let _ = writeln!(
+        text,
+        "\nPlaces with a region: {:.1}%, a province: {:.1}%, a province code: {:.1}%, a comune: \
+         {:.1}%.",
+        with(|location| &location.region),
+        with(|location| &location.province),
+        with(|location| &location.province_code),
+        with(|location| &location.comune),
+    );
     let _ = writeln!(
         text,
         "\nPeaks without an `ele` tag (elevation from TINITALY instead): {peaks_without_ele}. \
@@ -333,6 +373,7 @@ mod tests {
                 .map(|n| HashMap::from([("name".to_owned(), n.to_owned())]))
                 .unwrap_or_default(),
             position,
+            location: Location::default(),
         }
     }
 
@@ -379,5 +420,24 @@ mod tests {
         assert_eq!(feature["properties"]["ele"], 1859.0);
         assert_eq!(feature["properties"]["ele_source"], "osm");
         assert_eq!(feature["id"], "node/1");
+        assert!(
+            feature["properties"].get("region").is_none(),
+            "absent when unknown"
+        );
+
+        let located = Place {
+            location: Location {
+                comune: Some("Stazzema".to_owned()),
+                province: Some("Lucca".to_owned()),
+                province_code: None,
+                region: Some("Toscana".to_owned()),
+            },
+            ..peak
+        };
+        let properties = &located.feature(None)["properties"];
+        assert_eq!(properties["comune"], "Stazzema");
+        assert_eq!(properties["province"], "Lucca");
+        assert_eq!(properties["region"], "Toscana");
+        assert!(properties.get("province_code").is_none());
     }
 }

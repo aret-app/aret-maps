@@ -38,7 +38,10 @@ relation touching the area and joins each route's ways into lines.
 - **Difficulty only from tags** (`cai_scale`, then `sac_scale`), otherwise `"unknown"`. **Names are never
   invented**: many CAI routes only have a `ref`.
 - **Places** (`places.geojson.gz`, ADR-0017): peaks, passes, huts, trailheads, settlements. **No springs or
-  drinking water**: Aret can't vouch that a source exists or is safe.
+  drinking water**: Aret can't vouch that a source exists or is safe. Each place has its `comune`,
+  `province`, `province_code` and `region` (absent when unknown), from the Italian
+  `boundary=administrative` relations with `ref:ISTAT` (levels 8, 6, 4; code from `ISO3166-2`), so
+  same-named places can be told apart. Valle d'Aosta has no province; places abroad have none.
 - **Elevation** from TINITALY 1.1 (10 m, ground not treetops): profile every 10 m, smoothed over 30 m,
   changes counted from 3 m; calibrated against mapped `ascent` and `duration` tags (table in
   [`elevation.rs`](tools/route-catalogue/src/elevation.rs)). A one-line route starts at its lower end.
