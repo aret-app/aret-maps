@@ -8,8 +8,8 @@
 //!   `ST_LineMerge`. Junctions (a branch, a variant) and gaps end a line.
 //!
 //! Nothing is invented: every output point is a point of a member way, and two lines are never
-//! connected where the ways themselves don't touch (ADR-0015: a false shortcut on a mountain is a
-//! safety risk).
+//! connected where the ways themselves don't touch: a false shortcut on a mountain is a
+//! safety risk.
 
 use std::collections::{HashMap, HashSet};
 

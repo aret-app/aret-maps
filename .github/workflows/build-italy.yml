@@ -1,5 +1,5 @@
 # Monthly build of all of Italy: the basemap (one PMTiles file) and Valhalla's routing graph, published
-# as a GitHub Release (`italy-YYYY-MM-DD-HHMM`) that the servers download (ADR-0019; config/italy.env).
+# as a GitHub Release (`italy-YYYY-MM-DD-HHMM`) that the servers download (config/italy.env).
 # Neither needs elevation data; the route catalogue and the relief are the pilot region's
 # (publish-routes.yml).
 #

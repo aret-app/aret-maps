@@ -1,5 +1,5 @@
 //! Trail gaps: marked trails that OpenStreetMap has as paths but not as hiking route relations,
-//! so the catalogue (ADR-0015) and the tours built on it can't see them.
+//! so the catalogue and the tours built on it can't see them.
 //!
 //! ```text
 //! route-catalogue trail-gaps <input.osm.pbf> <west,south,east,north> <output-dir>
@@ -387,7 +387,7 @@ fn report(totals: &Totals, trails: &[MissingTrail], area: &BoundingBox) -> Strin
     let _ = writeln!(
         out,
         "Area {},{},{},{}. Marked trails that OpenStreetMap has as paths but not in any hiking route \
-         relation: the catalogue and the tours can't use them (ADR-0015). Lengths inside the area.\n",
+         relation: the catalogue and the tours can't use them. Lengths inside the area.\n",
         area.west, area.south, area.east, area.north
     );
     let _ = writeln!(out, "| | Length | Share of marked trails |");

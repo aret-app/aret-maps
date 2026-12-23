@@ -1,6 +1,6 @@
 [package]
 name = "route-catalogue"
-description = "Pre-built hiking routes from OpenStreetMap route relations (ADR-0015, aret-maps#4)"
+description = "Pre-built hiking routes from OpenStreetMap route relations (aret-maps#4)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

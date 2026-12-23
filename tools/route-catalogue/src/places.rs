@@ -1,5 +1,5 @@
-//! Places index from OpenStreetMap: peaks, passes, huts, trailheads and settlements (aret-maps#6,
-//! ADR-0017). What hikers search for by name, e.g. "Pania della Croce".
+//! Places index from OpenStreetMap: peaks, passes, huts, trailheads and settlements (aret-maps#6).
+//! What hikers search for by name, e.g. "Pania della Croce".
 //!
 //! **No springs or drinking water:** Aret can't vouch that a source exists, flows or is safe to
 //! drink, so it doesn't point hikers to one.
