@@ -1,4 +1,4 @@
-//! route-catalogue: pre-built hiking routes from OpenStreetMap (ADR-0015, aret-maps#4).
+//! route-catalogue: pre-built hiking routes from OpenStreetMap (aret-maps#4).
 //!
 //! ```text
 //! route-catalogue <input.osm.pbf> <west,south,east,north> <output-dir> [<elevation-tiles-dir>]

@@ -1,7 +1,8 @@
 # aret-maps
 Builds Aret's map data from OpenStreetMap and TINITALY, on GitHub Actions, and publishes it as GitHub
 Releases that the servers download (aret-infra `server/fetch-maps.sh`; nothing is built on a server).
-The backend's places-svc serves the tiles to the app, behind the login.
+The backend's places-svc serves the tiles to the app, behind the login. Design:
+[aret-docs/docs/design.md](https://github.com/aret-app/aret-docs/blob/main/docs/design.md).
 
 | Release | Built | Files |
 |---|---|---|
@@ -29,7 +30,12 @@ scripts/fetch-dem.sh italy && scripts/build-routes.sh italy # all of Italy: ~8 G
 (complete/incomplete counts, incomplete CAI routes with OpenStreetMap links, elevation checks). Drag a
 `.pmtiles` file onto [pmtiles.io](https://pmtiles.io) to look at it.
 
-## Route catalogue rules (ADR-0015)
+Checks before a pull request (CI runs the same, through aret-infra's `rust-ci.yml`):
+```bash
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo deny check
+```
+
+## Route catalogue rules
 [`tools/route-catalogue`](tools/route-catalogue/src/main.rs) keeps every `type=route` + `route=hiking`
 relation touching the area and joins each route's ways into lines.
 
@@ -37,7 +43,7 @@ relation touching the area and joins each route's ways into lines.
   `complete: false`; fix it in OpenStreetMap and the next build picks it up.
 - **Difficulty only from tags** (`cai_scale`, then `sac_scale`), otherwise `"unknown"`. **Names are never
   invented**: many CAI routes only have a `ref`.
-- **Places** (`places.geojson.gz`, ADR-0017): peaks, passes, huts, trailheads, settlements. **No springs or
+- **Places** (`places.geojson.gz`): peaks, passes, huts, trailheads, settlements. **No springs or
   drinking water**: Aret can't vouch that a source exists or is safe. Each place has its `comune`,
   `province`, `province_code` and `region` (absent when unknown), from the Italian
   `boundary=administrative` relations with `ref:ISTAT` (levels 8, 6, 4; code from `ISO3166-2`), so

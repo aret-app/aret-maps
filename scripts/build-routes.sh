@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the pre-built route catalogue — ADR-0015, aret-maps#4.
+# Builds the pre-built route catalogue (aret-maps#4).
 #
 # Usage:  scripts/build-routes.sh          whole pilot region (BBOX), ~3,200 routes
 #         scripts/build-routes.sh italy    all of Italy (config/italy.env), ~35,000 routes, 2.5 GB of memory

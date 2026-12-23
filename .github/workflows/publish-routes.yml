@@ -1,4 +1,4 @@
-# Weekly build of the route catalogue and route tiles of all of Italy (ADR-0015, ADR-0017), published
+# Weekly build of the route catalogue and route tiles of all of Italy, published
 # as a GitHub Release (`routes-YYYY-MM-DD-HHMM`) that the servers download (aret-infra
 # server/fetch-maps.sh). Runs the same scripts as a laptop: scripts/fetch-dem.sh, build-routes.sh.
 #

@@ -141,7 +141,7 @@ impl Route {
             || self.tag("cai_scale").is_some()
     }
 
-    /// Difficulty and the tag it comes from, only ever from tags (ADR-0015): `cai_scale` first,
+    /// Difficulty and the tag it comes from, only ever from tags: `cai_scale` first,
     /// then `sac_scale`; otherwise `("unknown", None)`, never guessed from length or climb.
     pub fn difficulty(&self) -> (&str, Option<&'static str>) {
         if let Some(grade) = self.tag("cai_scale") {
@@ -311,8 +311,8 @@ pub fn build_route(
     })
 }
 
-/// The catalogue as a GeoJSON FeatureCollection, with its licence and attribution (ADR-0015:
-/// a database derived from OpenStreetMap stays ODbL).
+/// The catalogue as a GeoJSON FeatureCollection, with its licence and attribution (a
+/// database derived from OpenStreetMap stays ODbL).
 pub fn to_geojson(routes: &[Route]) -> Value {
     json!({
         "type": "FeatureCollection",
